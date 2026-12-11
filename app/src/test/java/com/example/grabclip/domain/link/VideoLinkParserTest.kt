@@ -36,6 +36,9 @@ class VideoLinkParserTest {
         assertNull(VideoLinkParser.parse("https://www.instagram.com/reels/"))
         assertNull(VideoLinkParser.parse("https://www.facebook.com/somepage"))
         assertNull(VideoLinkParser.parse("https://www.facebook.com/watch/"))
+        assertNull(VideoLinkParser.parse("https://www.tiktok.com/@someuser"))
+        assertNull(VideoLinkParser.parse("https://www.tiktok.com/@someuser/video/"))
+        assertNull(VideoLinkParser.parse("https://vm.tiktok.com/"))
     }
 
     @Test
@@ -51,6 +54,16 @@ class VideoLinkParserTest {
         val link = VideoLinkParser.parse("https://example.com/page https://youtu.be/first https://youtu.be/second")
 
         assertEquals("https://youtu.be/first", link?.url)
+    }
+
+    @Test
+    fun tikTokVideoLinksAreRecognised() {
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://www.tiktok.com/@someuser/video/7300000000000000000")?.source)
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://www.tiktok.com/@someuser/video/7300000000000000000?is_from_webapp=1&sender_device=pc")?.source)
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://vm.tiktok.com/ZMabc123/")?.source)
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://vt.tiktok.com/ZSabc123/")?.source)
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://www.tiktok.com/t/ZTabc123/")?.source)
+        assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://m.tiktok.com/v/7300000000000000000.html")?.source)
     }
 
     @Test

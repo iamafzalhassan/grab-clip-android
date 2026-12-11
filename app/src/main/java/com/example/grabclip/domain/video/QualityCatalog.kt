@@ -9,7 +9,8 @@ object QualityPreference {
 
 object QualityCatalog {
     private const val PREFERRED_AUDIO_CONTAINER: String = "m4a"
-    private const val PREFERRED_VIDEO_CODEC: String = "avc1"
+
+    private val preferredVideoCodecs: List<String> = listOf("avc1", "h264")
 
     fun build(streams: List<VideoStream>): List<VideoQuality> {
         val audioBytes = audioSize(streams)
@@ -37,7 +38,7 @@ object QualityCatalog {
     }
 
     private fun videoSize(audioBytes: Long, group: List<VideoStream>): Long {
-        val stream = group.filter { candidate -> candidate.videoCodec.startsWith(PREFERRED_VIDEO_CODEC) }.ifEmpty { group }.maxByOrNull(VideoStream::sizeBytes) ?: return 0L
+        val stream = group.filter { candidate -> preferredVideoCodecs.any(candidate.videoCodec::startsWith) }.ifEmpty { group }.maxByOrNull(VideoStream::sizeBytes) ?: return 0L
         return when {
             stream.sizeBytes <= 0L -> 0L
             stream.hasAudio -> stream.sizeBytes

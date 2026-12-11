@@ -1,7 +1,7 @@
 # GrabClip
 
 Android app that turns a copied video link into a file ready to share. Open the
-app with a YouTube, Instagram or Facebook link on the clipboard and it detects
+app with a YouTube, Instagram, Facebook or TikTok link on the clipboard and it detects
 the link, shows the video's title, duration and available qualities, downloads
 the chosen quality, and hands the file to the Android share sheet. After sharing,
 the downloaded file is deleted, unless the developer has switched that off.
@@ -180,13 +180,21 @@ reason.
   rule and all of its PDF rules, and QuietFeed's Room, WorkManager, RSS and
   notification rules.
 - **The engine is `youtubedl-android` (yt-dlp) with its FFmpeg module.**
-  `QuietFeed`'s NewPipeExtractor handles YouTube only; yt-dlp handles all three
+  `QuietFeed`'s NewPipeExtractor handles YouTube only; yt-dlp handles all four
   sites behind one interface. YouTube serves anything above 720p as separate
   video and audio streams, so FFmpeg is needed to merge them. The cost is a
   large APK, accepted for a personal app.
 - **Output is always MP4 with H.264 video and AAC audio**, chosen ahead of
   higher-bitrate VP9 or AV1 streams, because the whole point of the file is to
   be shared and that is the combination every receiving app plays.
+- **TikTok is the fourth source**, added at the developer's request after the
+  first three. The parser accepts `tiktok.com` video, `/t/`, `/v/` and embed links
+  and the `vm.tiktok.com` and `vt.tiktok.com` short links. yt-dlp names
+  TikTok's H.264 streams `h264` rather than YouTube's `avc1`, and they carry
+  their own audio, so the format selector tries an `h264` single stream before
+  any other MP4, and the size estimate treats `h264` as H.264. TikTok sometimes
+  refuses requests without cookies; that is accepted, since there is no cookie
+  import.
 - **No thumbnail**, at the developer's request, which is the family's
   "no images, ever" rule in any case.
 - **Video titles may take three lines**, as in `QuietFeed`, because a single

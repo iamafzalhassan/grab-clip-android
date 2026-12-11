@@ -7,6 +7,8 @@ object VideoLinkParser {
     private val facebookMarkers: List<String> = listOf("/reel/", "/videos/", "/share/v/", "/share/r/", "/watch/")
     private val hostPrefixes: List<String> = listOf("www.", "m.", "mobile.", "web.", "music.")
     private val instagramMarkers: List<String> = listOf("/reel/", "/reels/", "/p/", "/tv/", "/share/")
+    private val tikTokMarkers: List<String> = listOf("/video/", "/t/", "/v/", "/embed/")
+    private val tikTokShortHosts: List<String> = listOf("vm.tiktok.com", "vt.tiktok.com")
     private val youTubeMarkers: List<String> = listOf("/shorts/", "/live/", "/embed/")
 
     private val urlPattern: Regex = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
@@ -28,6 +30,8 @@ object VideoLinkParser {
             host == "instagram.com" && hasMarker(markers = instagramMarkers, path = path) -> VideoSource.INSTAGRAM
             host == "fb.watch" && path.length > 1 -> VideoSource.FACEBOOK
             host == "facebook.com" && isFacebookVideo(path = path, query = query) -> VideoSource.FACEBOOK
+            host == "tiktok.com" && hasMarker(markers = tikTokMarkers, path = path) -> VideoSource.TIKTOK
+            host in tikTokShortHosts && path.length > 1 -> VideoSource.TIKTOK
             else -> return null
         }
         return VideoLink(url = url, source = source)

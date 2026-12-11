@@ -62,6 +62,16 @@ class QualityCatalogTest {
     }
 
     @Test
+    fun buildSizesByATikTokH264StreamOverH265() {
+        val h264 = VideoStream(height = 1024, width = 576, sizeBytes = 14L, audioCodec = "aac", container = "mp4", videoCodec = "h264")
+        val h265 = VideoStream(height = 1024, width = 576, sizeBytes = 20L, audioCodec = "aac", container = "mp4", videoCodec = "h265")
+
+        val qualities = QualityCatalog.build(listOf(h265, h264))
+
+        assertEquals(VideoQuality(isAudioOnly = false, height = 1024, resolution = 576, sizeBytes = 14L), qualities.first())
+    }
+
+    @Test
     fun buildSizesByTheH264StreamWhenOneExists() {
         val qualities = QualityCatalog.build(listOf(videoOnly(codec = "vp09.00.40.08", height = 1080, sizeBytes = 120L, width = 1920), videoOnly(codec = "avc1.640028", height = 1080, sizeBytes = 80L, width = 1920)))
 

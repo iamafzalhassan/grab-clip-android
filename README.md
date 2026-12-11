@@ -5,14 +5,14 @@
 ![yt-dlp](https://img.shields.io/badge/engine-yt--dlp_%2B_FFmpeg-FF0000)
 ![Platform](https://img.shields.io/badge/platform-Android_8.0%2B_(arm64)-3DDC84?logo=android&logoColor=white)
 
-A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Copy a YouTube, Instagram or Facebook link, open GrabClip, and it picks the link up on its own: the title, duration and available qualities appear, one tap downloads the one you want, and the file goes straight to the Android share sheet.
+A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Copy a YouTube, Instagram, Facebook or TikTok link, open GrabClip, and it picks the link up on its own: the title, duration and available qualities appear, one tap downloads the one you want, and the file goes straight to the Android share sheet.
 
 There is no text field, no account, no sign-in and no history. GrabClip handles public videos only and keeps one video at a time. It's a personal project: it's sideloaded and never published.
 
 ## Features
 
 - **Reads the clipboard on its own**: open the app with a link copied and it is detected at once. A link that was already handled is never fetched twice, and the clipboard is only read when it has changed, so Android's "pasted" toast doesn't appear on every visit. **Paste Link** reads it on demand.
-- **Three sites, one flow**: YouTube videos, Shorts, live and Music links; Instagram reels and posts; Facebook watch, reel, share and `fb.watch` links. A link is found even inside surrounding text, and pages that aren't videos are rejected.
+- **Four sites, one flow**: YouTube videos, Shorts, live and Music links; Instagram reels and posts; Facebook watch, reel, share and `fb.watch` links; TikTok video links and `vm.tiktok.com` and `vt.tiktok.com` short links. A link is found even inside surrounding text, and pages that aren't videos are rejected.
 - **Every resolution on offer**, highest first, then **Audio only**. Streams of the same resolution are one choice, and a vertical video is named by its short side, so 1080 × 1920 is "1080p".
 - **Preferred quality**: choose 2160, 1440, 1080, 720, 480, 360 or Audio in Settings, and the closest match at or below it is selected for you.
 - **Size estimates** next to every quality, and no number at all when the size is unknown, rather than a guess.
@@ -36,7 +36,7 @@ There is no text field, no account, no sign-in and no history. GrabClip handles 
 
 1. **Finding the link.** When the window gains focus, `ClipboardReader` compares the clip's timestamp with the last one it saw, and only reads a clip that is new. `VideoLinkParser` takes the first supported video link in the text and names its source.
 2. **Reading the video.** yt-dlp fetches the title, duration and every stream the site offers. `QualityCatalog` folds those streams into one choice per resolution, sizes each by its H.264 stream plus the best M4A audio, and adds Audio only.
-3. **Downloading.** `FormatSelector` turns the chosen quality into a yt-dlp format string that prefers H.264 and M4A and caps every fallback at the chosen height. YouTube serves anything above 720p as separate video and audio streams, which FFmpeg merges into one MP4.
+3. **Downloading.** `FormatSelector` turns the chosen quality into a yt-dlp format string that prefers H.264 (YouTube's `avc1`, TikTok's `h264`) and M4A and caps every fallback at the chosen height. YouTube serves anything above 720p as separate video and audio streams, which FFmpeg merges into one MP4.
 4. **Reporting progress.** A merged download reports 0 to 100 twice, video then audio. `DownloadProgress` gives the first stream the first nine tenths and the rest the last tenth, and never moves backwards.
 5. **Saving.** yt-dlp works in `cacheDir/downloads`, and the finished file is copied into `Download/GrabClip` through `MediaStore`, so no storage permission is needed. The cache is emptied at launch, before each download and after a failure or a cancel.
 6. **Sharing and cleaning up.** The share sheet reports the chosen app to `ShareResultReceiver`. Android never says when that app has finished reading the file, so the video is deleted the next time GrabClip comes to the foreground, or at the next launch if it was closed. A video that was never shared is never deleted automatically.
@@ -103,7 +103,7 @@ tools/mark.js               Generates the launcher and splash vector mark
 
 JUnit 4 tests live in `app/src/test/java`, mirroring the package of the code they cover:
 
-- **`domain/link/VideoLinkParserTest`**: YouTube, Instagram and Facebook video links are recognised in every form, a link is found inside surrounding text, the first supported link wins, and channels, profiles, pages and other sites are rejected.
+- **`domain/link/VideoLinkParserTest`**: YouTube, Instagram, Facebook and TikTok video links are recognised in every form, a link is found inside surrounding text, the first supported link wins, and channels, profiles, pages and other sites are rejected.
 - **`domain/video/QualityCatalogTest`**: every resolution is offered once and highest first, sizes come from the H.264 stream plus audio, a vertical video is named by its short side, unknown sizes stay unknown, and the preferred quality picks the highest at or below the preference.
 - **`domain/video/FileNamesTest`**: characters a file name cannot hold are removed, letters from other scripts are kept, long titles are shortened, and an empty result falls back to `video`.
 - **`data/remote/FormatSelectorTest`**: a known height caps every alternative, an unknown height asks for the best, and Audio only prefers M4A.

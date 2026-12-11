@@ -291,6 +291,7 @@ private fun readySummary(video: DownloadedVideo): String {
 private fun sourceLabel(source: VideoSource): String = when (source) {
     VideoSource.FACEBOOK -> stringResource(R.string.source_facebook)
     VideoSource.INSTAGRAM -> stringResource(R.string.source_instagram)
+    VideoSource.TIKTOK -> stringResource(R.string.source_tiktok)
     VideoSource.YOUTUBE -> stringResource(R.string.source_youtube)
 }
 

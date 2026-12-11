@@ -25,10 +25,11 @@
     <string name="heading_ready_primary">All set,</string>
     <string name="heading_ready_secondary">share it anywhere</string>
 
-    <string name="empty_message">Copy a YouTube, Instagram or Facebook video link, then open GrabClip. It picks the link up on its own.</string>
+    <string name="empty_message">Copy a YouTube, Instagram, Facebook or TikTok video link, then open GrabClip. It picks the link up on its own.</string>
 
     <string name="source_facebook">FACEBOOK</string>
     <string name="source_instagram">INSTAGRAM</string>
+    <string name="source_tiktok">TIKTOK</string>
     <string name="source_youtube">YOUTUBE</string>
 
     <string name="quality_audio_only">Audio only</string>
@@ -53,7 +54,7 @@
     <string name="error_unsupported">This link doesn\'t lead to a video GrabClip can download. Copy the video\'s own link and try again.</string>
 
     <string name="feedback_download_cancelled">Download cancelled. Nothing was saved on this phone.</string>
-    <string name="feedback_link_not_found">No video link on the clipboard. Copy a YouTube, Instagram or Facebook link first.</string>
+    <string name="feedback_link_not_found">No video link on the clipboard. Copy a YouTube, Instagram, Facebook or TikTok link first.</string>
     <string name="feedback_share_failed">No app could take the video. Install an app that accepts videos, then share again.</string>
     <string name="feedback_video_deleted">Shared and deleted. The video is no longer in Downloads.</string>
     <string name="feedback_video_kept">Saved to Downloads, in the GrabClip folder. It stays there after you share it.</string>
