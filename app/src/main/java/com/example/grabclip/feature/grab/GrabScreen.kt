@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.grabclip.R
 import com.example.grabclip.domain.download.DownloadedVideo
 import com.example.grabclip.domain.link.VideoSource
+import com.example.grabclip.domain.trim.TrimSelection
 import com.example.grabclip.domain.video.VideoError
 import com.example.grabclip.domain.video.VideoQuality
 import com.example.grabclip.platform.rememberClipboardReader
@@ -72,6 +73,8 @@ private const val PERCENT_SCALE: Float = 100f
 
 private const val VIDEO_TITLE_MAX_LINES: Int = 3
 
+private const val MILLIS_PER_SECOND: Long = 1_000L
+
 @Composable
 fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean, viewModel: GrabViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -93,14 +96,24 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
         }
     }
 
+    LaunchedEffect(isWindowFocused, state.shareRequest) {
+        val request = state.shareRequest
+        if (isWindowFocused && request != null) {
+            viewModel.onEvent(if (onShare(request)) GrabEvent.ShareOpened else GrabEvent.ShareFailed)
+        }
+    }
+
     LaunchedEffect(state.feedback) {
         val feedback = state.feedback ?: return@LaunchedEffect
         scope.launch {
             when (feedback) {
+                GrabFeedback.ClipKept -> snackbarState.showSuccess(resources.getString(R.string.feedback_clip_kept))
                 GrabFeedback.DownloadCancelled -> snackbarState.showBrief(resources.getString(R.string.feedback_download_cancelled))
                 is GrabFeedback.DownloadFailed -> snackbarState.showError(resources.getString(feedback.error.messageRes()))
                 GrabFeedback.LinkNotFound -> snackbarState.showError(resources.getString(R.string.feedback_link_not_found))
                 GrabFeedback.ShareFailed -> snackbarState.showError(resources.getString(R.string.feedback_share_failed))
+                GrabFeedback.TrimCancelled -> snackbarState.showBrief(resources.getString(R.string.feedback_trim_cancelled))
+                GrabFeedback.TrimFailed -> snackbarState.showError(resources.getString(R.string.feedback_trim_failed))
                 GrabFeedback.VideoDeleted -> snackbarState.showSuccess(resources.getString(R.string.feedback_video_deleted))
                 GrabFeedback.VideoKept -> snackbarState.showSuccess(resources.getString(R.string.feedback_video_kept))
             }
@@ -109,7 +122,7 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
     }
 
     Box(modifier = modifier.fillMaxSize().background(AppColors.surfaceBase)) {
-        IridescentGlow(isDrifting = state.phase == GrabPhase.FETCHING || state.phase == GrabPhase.DOWNLOADING)
+        IridescentGlow(isDrifting = state.phase == GrabPhase.FETCHING || state.phase == GrabPhase.DOWNLOADING || state.phase == GrabPhase.TRIMMING)
         Column(modifier = Modifier.fillMaxSize()) {
             AppTopBar(title = stringResource(R.string.app_name)) {
                 AppIconButton(contentDescription = stringResource(R.string.action_settings), icon = Icons.Outlined.Settings, onClick = onOpenSettings)
@@ -125,7 +138,12 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                     }
                     GrabHeading(phase = state.phase)
                     Spacer(modifier = Modifier.height(AppSpacing.xl))
-                    GrabContent(onSelectQuality = { quality -> viewModel.onEvent(GrabEvent.SelectQuality(quality)) }, state = state)
+                    GrabContent(
+                        onDurationKnown = { durationMs -> viewModel.onEvent(GrabEvent.DurationKnown(durationMs)) },
+                        onSelectQuality = { quality -> viewModel.onEvent(GrabEvent.SelectQuality(quality)) },
+                        onSelectTrim = { selection -> viewModel.onEvent(GrabEvent.SelectTrim(selection)) },
+                        state = state,
+                    )
                     Spacer(modifier = Modifier.height(AppSpacing.fadingEdge))
                 }
                 ScrollFog(modifier = Modifier.align(Alignment.BottomCenter))
@@ -135,6 +153,7 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
                     GrabActions(
                         onCancel = { viewModel.onEvent(GrabEvent.CancelDownload) },
+                        onCancelTrim = { viewModel.onEvent(GrabEvent.CancelTrim) },
                         onDiscard = { viewModel.onEvent(GrabEvent.DiscardVideo) },
                         onDownload = {
                             requestNotificationPermission()
@@ -142,12 +161,7 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                         },
                         onPaste = { viewModel.onEvent(GrabEvent.ClipboardRead(isManual = true, text = clipboard.read())) },
                         onRetry = { viewModel.onEvent(GrabEvent.Retry) },
-                        onShare = {
-                            val video = state.video
-                            if (video != null && !onShare(video)) {
-                                viewModel.onEvent(GrabEvent.ShareFailed)
-                            }
-                        },
+                        onShare = { viewModel.onEvent(GrabEvent.Share) },
                         state = state,
                     )
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
@@ -167,11 +181,18 @@ private fun GrabHeading(phase: GrabPhase, modifier: Modifier = Modifier) {
         GrabPhase.FAILED -> TwoToneHeading(modifier = modifier, primary = stringResource(R.string.heading_failed_primary), secondary = stringResource(R.string.heading_failed_secondary))
         GrabPhase.FETCHING -> TwoToneHeading(modifier = modifier, primary = stringResource(R.string.heading_fetching_primary), secondary = stringResource(R.string.heading_fetching_secondary))
         GrabPhase.READY -> TwoToneHeading(modifier = modifier, primary = stringResource(R.string.heading_ready_primary), secondary = stringResource(R.string.heading_ready_secondary))
+        GrabPhase.TRIMMING -> TwoToneHeading(modifier = modifier, primary = stringResource(R.string.heading_trimming_primary), secondary = stringResource(R.string.heading_trimming_secondary))
     }
 }
 
 @Composable
-private fun GrabContent(onSelectQuality: (VideoQuality) -> Unit, state: GrabUiState, modifier: Modifier = Modifier) {
+private fun GrabContent(
+    onDurationKnown: (Long) -> Unit,
+    onSelectTrim: (TrimSelection) -> Unit,
+    onSelectQuality: (VideoQuality) -> Unit,
+    state: GrabUiState,
+    modifier: Modifier = Modifier,
+) {
     val sizeUnits = rememberSizeUnits()
     val details = state.details
     val selected = state.selected
@@ -203,10 +224,62 @@ private fun GrabContent(onSelectQuality: (VideoQuality) -> Unit, state: GrabUiSt
                     }
                 }
             }
-            GrabPhase.READY -> if (video != null) {
-                VideoCard(durationSeconds = details?.durationSeconds ?: 0, title = video.title, source = details?.link?.source)
+            GrabPhase.READY, GrabPhase.TRIMMING -> if (video != null) {
+                ClipEditor(isEnabled = state.phase == GrabPhase.READY, onDurationKnown = onDurationKnown, onSelectTrim = onSelectTrim, selection = state.selection, video = video)
                 Spacer(modifier = Modifier.height(AppSpacing.lg))
-                GlowStrip(text = readySummary(video = video))
+                VideoCard(durationSeconds = state.selection?.let { selection -> (selection.durationMs / MILLIS_PER_SECOND).toInt() } ?: details?.durationSeconds ?: 0, title = video.title, source = details?.link?.source)
+                if (state.phase == GrabPhase.READY) {
+                    Spacer(modifier = Modifier.height(AppSpacing.lg))
+                    GlowStrip(text = readySummary(selection = state.selection, video = video))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipEditor(
+    isEnabled: Boolean,
+    onDurationKnown: (Long) -> Unit,
+    onSelectTrim: (TrimSelection) -> Unit,
+    video: DownloadedVideo,
+    selection: TrimSelection?,
+    modifier: Modifier = Modifier,
+) {
+    val player = rememberClipPlayerState(selection = selection, uri = video.uri)
+
+    LaunchedEffect(player, player.durationMs) {
+        if (player.durationMs > 0L) onDurationKnown(player.durationMs)
+    }
+
+    LaunchedEffect(isEnabled) {
+        if (!isEnabled) player.pause()
+    }
+
+    AppTray(modifier = modifier) {
+        AppCard {
+            if (player.hasFailed) {
+                Text(modifier = Modifier.fillMaxWidth(), style = AppTextStyles.listSecondary, text = stringResource(R.string.player_failed))
+            } else {
+                ClipPlayer(isAudioOnly = video.quality.isAudioOnly, isEnabled = isEnabled, state = player)
+                if (selection != null) {
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+                    TrimBar(
+                        isEnabled = isEnabled,
+                        onDrag = { handle, target ->
+                            val changed = when (handle) {
+                                TrimHandle.END -> selection.withEnd(target)
+                                TrimHandle.POSITION -> selection
+                                TrimHandle.START -> selection.withStart(target)
+                            }
+                            onSelectTrim(changed)
+                            player.scrubTo(changed.clamp(target))
+                        },
+                        onDragEnd = player::finishScrub,
+                        position = { player.positionMs },
+                        selection = selection,
+                    )
+                }
             }
         }
     }
@@ -234,6 +307,7 @@ private fun VideoCard(durationSeconds: Int, title: String, source: VideoSource?,
 @Composable
 private fun GrabActions(
     onCancel: () -> Unit,
+    onCancelTrim: () -> Unit,
     onDiscard: () -> Unit,
     onDownload: () -> Unit,
     onPaste: () -> Unit,
@@ -267,6 +341,9 @@ private fun GrabActions(
             }
             PrimaryButton(modifier = Modifier.weight(1f), label = stringResource(R.string.action_share), onClick = onShare)
         }
+        GrabPhase.TRIMMING -> GlowStrip(modifier = modifier, text = stringResource(R.string.trim_progress, (state.progress * PERCENT_SCALE).toInt())) {
+            AppIconButton(contentDescription = stringResource(R.string.action_cancel_trimming), icon = Icons.Outlined.Close, onClick = onCancelTrim)
+        }
     }
 }
 
@@ -282,7 +359,11 @@ private fun downloadSummary(quality: VideoQuality): String {
 }
 
 @Composable
-private fun readySummary(video: DownloadedVideo): String {
+private fun readySummary(video: DownloadedVideo, selection: TrimSelection?): String {
+    if (selection != null && selection.isTrimmed) {
+        val seconds = (selection.endMs / MILLIS_PER_SECOND - selection.startMs / MILLIS_PER_SECOND).toInt()
+        return stringResource(R.string.ready_summary_trimmed, qualityLabel(video.quality), DurationFormat.format(seconds))
+    }
     val size = SizeFormat.format(bytes = video.sizeBytes, units = rememberSizeUnits())
     return if (size.isEmpty()) stringResource(R.string.ready_summary_unsized, qualityLabel(video.quality)) else stringResource(R.string.ready_summary, qualityLabel(video.quality), size)
 }

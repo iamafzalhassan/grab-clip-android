@@ -1,12 +1,17 @@
 package com.example.grabclip.data.repository
 
 import com.example.grabclip.data.local.SettingsPreferences
+import com.example.grabclip.data.media.VideoTrimmer
 import com.example.grabclip.data.remote.ExtractionException
 import com.example.grabclip.data.remote.VideoExtractor
 import com.example.grabclip.data.storage.VideoFiles
 import com.example.grabclip.domain.download.DownloadState
 import com.example.grabclip.domain.download.DownloadedVideo
+import com.example.grabclip.domain.download.ShareCleanup
+import com.example.grabclip.domain.download.ShareOutcome
 import com.example.grabclip.domain.link.VideoLink
+import com.example.grabclip.domain.trim.TrimSelection
+import com.example.grabclip.domain.trim.TrimState
 import com.example.grabclip.domain.video.VideoDetails
 import com.example.grabclip.domain.video.VideoError
 import com.example.grabclip.domain.video.VideoQuality
@@ -14,89 +19,156 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 private const val PROGRESS_STEP: Float = 0.005f
 
+private const val AUDIO_CLIP_NAME: String = "clip.m4a"
+private const val VIDEO_CLIP_NAME: String = "clip.mp4"
+
 class VideoRepository(
-    private val onDownloadStarted: () -> Unit,
+    private val onWorkStarted: () -> Unit,
     private val scope: CoroutineScope,
     private val settings: SettingsPreferences,
     private val extractor: VideoExtractor,
     private val files: VideoFiles,
+    private val trimmer: VideoTrimmer,
 ) {
     private val state: MutableStateFlow<DownloadState> = MutableStateFlow(DownloadState.Idle)
 
+    private val trimState: MutableStateFlow<TrimState> = MutableStateFlow(TrimState.Idle)
+
+    private val cleanup: Mutex = Mutex()
+
     val download: StateFlow<DownloadState> = state
+
+    val trim: StateFlow<TrimState> = trimState
 
     @Volatile
     private var isShareTargetChosen: Boolean = false
 
+    @Volatile
+    private var sharing: DownloadedVideo? = null
+
     private var downloadJob: Job? = null
+    private var trimJob: Job? = null
+
+    private val clip: DownloadedVideo? get() = (trimState.value as? TrimState.Ready)?.clip
+    private val completedVideo: DownloadedVideo? get() = (state.value as? DownloadState.Completed)?.video
 
     fun acknowledgeFailure() = state.update { current -> if (current is DownloadState.Failed) DownloadState.Idle else current }
+
+    fun acknowledgeTrimFailure() = trimState.update { current -> if (current is TrimState.Failed) TrimState.Idle else current }
+
+    fun beginShare(video: DownloadedVideo) {
+        isShareTargetChosen = false
+        sharing = video
+    }
 
     fun cancelDownload() {
         downloadJob?.cancel()
     }
 
-    suspend fun completeShare(): Boolean {
-        val completed = state.value as? DownloadState.Completed
-        if (!isShareTargetChosen || completed == null || completed.video.isKept) return false
-        discard()
-        return true
+    fun cancelTrim() {
+        trimJob?.cancel()
+    }
+
+    suspend fun completeShare(): ShareOutcome = withContext(Dispatchers.IO) {
+        cleanup.withLock {
+            val video = completedVideo
+            val shared = sharing ?: video
+            when {
+                !isShareTargetChosen || video == null || shared == null -> ShareOutcome.NONE
+                !video.isKept -> {
+                    deletePending()
+                    reset(DownloadState.Idle)
+                    ShareOutcome.DELETED
+                }
+                else -> {
+                    deletePending()
+                    reset(DownloadState.Completed(shared))
+                    if (shared == video) ShareOutcome.NONE else ShareOutcome.CLIP_KEPT
+                }
+            }
+        }
     }
 
     suspend fun discard() = withContext(Dispatchers.IO) {
-        val video = (state.value as? DownloadState.Completed)?.video
-        if (video != null && !video.isKept) {
-            removeShared(video)
+        cleanup.withLock {
+            val video = completedVideo
+            if (video != null && !video.isKept) {
+                files.deleteShared(video.location)
+            }
+            deletePending()
+            reset(DownloadState.Idle)
         }
-        isShareTargetChosen = false
-        state.value = DownloadState.Idle
     }
 
     suspend fun fetchDetails(link: VideoLink): VideoDetails = extractor.fetchDetails(link)
 
     fun onShareTargetChosen() {
-        val video = (state.value as? DownloadState.Completed)?.video ?: return
+        val video = completedVideo ?: return
         isShareTargetChosen = true
-        if (!video.isKept) {
-            settings.setPendingDelete(path = video.path, uri = video.uri)
-        }
+        settings.setPendingDeletes(ShareCleanup.locationsToDelete(clip = clip, shared = sharing ?: video, video = video))
     }
 
     fun prepare() {
         scope.launch(Dispatchers.IO) {
             files.clearTemporary()
-            files.deleteShared(path = settings.pendingDeletePath(), uri = settings.pendingDeleteUri())
-            settings.clearPendingDelete()
+            deletePending()
             extractor.prepare()
         }
     }
 
-    fun release() {
-        if (state.value is DownloadState.Running) return
-        isShareTargetChosen = false
-        state.value = DownloadState.Idle
+    suspend fun release() = withContext(Dispatchers.IO) {
+        cleanup.withLock {
+            if (state.value !is DownloadState.Running && trimState.value !is TrimState.Running) {
+                if (!isShareTargetChosen) {
+                    deletePending()
+                }
+                reset(DownloadState.Idle)
+            }
+        }
     }
 
     fun startDownload(details: VideoDetails, quality: VideoQuality) {
         if (state.value is DownloadState.Running) return
-        state.value = DownloadState.Running(0f)
-        isShareTargetChosen = false
-        onDownloadStarted()
+        reset(DownloadState.Running(0f))
+        onWorkStarted()
         downloadJob = scope.launch(Dispatchers.IO) { runDownload(details = details, quality = quality) }
     }
 
-    private fun removeShared(video: DownloadedVideo) {
-        files.deleteShared(path = video.path, uri = video.uri)
-        settings.clearPendingDelete()
+    fun startTrim(selection: TrimSelection) {
+        val video = completedVideo ?: return
+        if (trimState.value is TrimState.Running) return
+        val previous = clip
+        isShareTargetChosen = false
+        sharing = null
+        trimState.value = TrimState.Running(0f)
+        onWorkStarted()
+        trimJob = scope.launch(Dispatchers.IO) { runTrim(previous = previous, selection = selection, video = video) }
+    }
+
+    private fun deletePending() {
+        settings.pendingDeletes().forEach(files::deleteShared)
+        settings.clearPendingDeletes()
+    }
+
+    private fun reset(next: DownloadState) {
+        isShareTargetChosen = false
+        sharing = null
+        trimState.value = TrimState.Idle
+        state.value = next
     }
 
     private suspend fun runDownload(details: VideoDetails, quality: VideoQuality) {
@@ -121,5 +193,37 @@ class VideoRepository(
     private fun fail(next: DownloadState) {
         files.clearTemporary()
         state.value = next
+    }
+
+    private suspend fun runTrim(previous: DownloadedVideo?, video: DownloadedVideo, selection: TrimSelection) {
+        var finished: DownloadedVideo? = null
+        try {
+            previous?.let { unshared -> files.deleteShared(unshared.location) }
+            settings.clearPendingDeletes()
+            val directory = files.newJobDirectory()
+            val isAudioOnly = video.quality.isAudioOnly
+            trimmer.trim(isAudioOnly = isAudioOnly, onProgress = ::onTrimProgress, output = File(directory, if (isAudioOnly) AUDIO_CLIP_NAME else VIDEO_CLIP_NAME), selection = selection, uri = video.uri)
+            val clip = files.finish(directory = directory, isKept = video.isKept, quality = video.quality, title = video.title)
+            finished = clip
+            settings.setPendingDeletes(setOf(clip.location))
+            currentCoroutineContext().ensureActive()
+            trimState.value = TrimState.Ready(clip = clip, selection = selection)
+        } catch (exception: CancellationException) {
+            failTrim(finished = finished, next = TrimState.Idle)
+            throw exception
+        } catch (exception: IOException) {
+            failTrim(finished = finished, next = TrimState.Failed)
+        } catch (exception: RuntimeException) {
+            failTrim(finished = finished, next = TrimState.Failed)
+        }
+    }
+
+    private fun onTrimProgress(fraction: Float) = trimState.update { current -> if (current is TrimState.Running && fraction - current.fraction >= PROGRESS_STEP) TrimState.Running(fraction) else current }
+
+    private fun failTrim(finished: DownloadedVideo?, next: TrimState) {
+        files.clearTemporary()
+        finished?.let { clip -> files.deleteShared(clip.location) }
+        settings.clearPendingDeletes()
+        trimState.value = next
     }
 }

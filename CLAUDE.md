@@ -3,10 +3,11 @@
 Android app that turns a copied video link into a file ready to share. Open the
 app with a YouTube, Instagram, Facebook or TikTok link on the clipboard and it detects
 the link, shows the video's title, duration and available qualities, downloads
-the chosen quality, and hands the file to the Android share sheet. After sharing,
+the chosen quality, plays it, lets the developer trim it, and hands the file to
+the Android share sheet. After sharing,
 the downloaded file is deleted, unless the developer has switched that off.
-Native Kotlin, Jetpack Compose (Material 3), `youtubedl-android` (yt-dlp) and
-FFmpeg.
+Native Kotlin, Jetpack Compose (Material 3), `youtubedl-android` (yt-dlp),
+FFmpeg and Media3.
 
 GrabClip is a personal project. It is sideloaded, never published and never put
 on the Play Store, so the `com.example.grabclip` package and application id stay
@@ -35,7 +36,8 @@ member ordering convention below from its first line.
   confirm a second time before running it.
 - **No images, ever.** No video thumbnails, no channel or profile pictures, no
   image loading library, no image caching. Every thumbnail field the extractor
-  returns is ignored. Material vector icons in the chrome (top bar, empty
+  returns is ignored. The one moving picture is the downloaded video itself in
+  `ClipPlayer`, see **Decisions**. Material vector icons in the chrome (top bar, empty
   states) are not images and are allowed.
 - **No comments anywhere in the project. None, of any kind.** No `//`, no
   `/* */`, no KDoc `/** */`, no section headers, no TODOs, no commented-out
@@ -82,8 +84,8 @@ member ordering convention below from its first line.
 - **A file is never deleted, or left behind, by accident.** Every file GrabClip
   writes has exactly one owner (`VideoFiles`). Work in progress in the cache is
   always cleaned up. A finished video in Downloads is deleted only by the
-  Delete button or after it was shared with Delete After Sharing on, never as
-  a side effect of anything else.
+  Delete button, after it was shared with Delete After Sharing on, or after a
+  clip trimmed from it was shared, never as a side effect of anything else.
 
 ## Architecture
 
@@ -97,9 +99,11 @@ app/src/main/java/com/example/grabclip/
     domain/                      pure Kotlin rules, no IO, no Compose UI
         link/                    VideoLink, VideoSource, VideoLinkParser
         video/                   VideoModels (VideoDetails, VideoQuality, VideoStream, VideoError), QualityCatalog, QualityPreference, FileNames
-        download/                DownloadState, DownloadedVideo
+        download/                DownloadState, DownloadedVideo, ShareCleanup
+        trim/                    TrimSelection, TrimState
     data/
         local/                   SettingsPreferences
+        media/                   VideoTrimmer
         remote/                  VideoExtractor, FormatSelector, DownloadProgress, ExtractorErrors, ExtractionException
         repository/              VideoRepository
         storage/                 VideoFiles
@@ -112,7 +116,7 @@ app/src/main/java/com/example/grabclip/
         components/sheet/        AppModalSheet
         format/                  DurationFormat, SizeFormat, QualityLabel
     common/                      StateSharing
-    feature/grab/                GrabScreen, GrabViewModel, GrabUiState (GrabPhase, GrabEvent, GrabFeedback)
+    feature/grab/                ClipPlayer, TrimBar, GrabScreen, GrabViewModel, GrabUiState (GrabPhase, GrabEvent, GrabFeedback)
     feature/settings/            SettingsSheet, SettingsViewModel, SettingsUiState (SettingsEvent, UpdateResult)
 app/src/main/res/font/           sf_pro_display_*.otf
 app/src/main/res/values/         strings.xml, colors.xml, themes.xml
@@ -142,7 +146,8 @@ reach the repository through the graph and only `app` may see everything.
 6. A change to shared behaviour lands in one place. If two screens need the same
    widget, it moves to `ui/components/`, into the folder for its kind. Code only
    one feature uses lives in that feature.
-7. `VideoExtractor` is the only class that talks to `youtubedl-android`, and
+7. `VideoExtractor` is the only class that talks to `youtubedl-android`,
+   `VideoTrimmer` is the only class that talks to Media3 Transformer, and
    `VideoFiles` is the only class that creates, moves or deletes a video file.
 8. Dependency wiring is manual. `AppGraph` builds the extractor, the
    repository, the preferences and `VideoFiles` once; `GrabClipApplication`
@@ -225,10 +230,28 @@ reason.
   off, nothing is ever deleted and the Delete button becomes Done, which only
   clears the screen. The setting is read when the download finishes, so
   changing it does not affect a video that is already on screen.
-- **Only a video that was shared is ever deleted automatically.** Choosing a
-  share target records the file in `SettingsPreferences` as pending deletion.
+- **The downloaded video can be played and trimmed before sharing**, at the
+  developer's request, with Media3 1.11.1. Two handles pick the part, play stays
+  inside it, and nothing is cut until Share. Letting go of either handle puts
+  the playhead back on the start handle, so play always begins where it shows. The player is an exception to "no
+  images, ever"; the trim bar is a plain drawn track, never a filmstrip. It
+  never starts by itself. The shortest clip is one second.
+- **Only the final cut is saved**, at the developer's request, never the full
+  video and a clip together. Trimming writes a separate clip, which is recorded
+  as pending deletion until it is shared. When a clip is shared and Delete After
+  Sharing is off, the full video is removed on return and the clip takes its
+  place on screen; with the setting on, both go. An untrimmed video is its own
+  final cut. The rule is `ShareCleanup`.
+- **Trimming uses Transformer's trim optimization**, which re-encodes as little
+  as it can and falls back to a full export. Edit-list trimming is not used:
+  some players ignore it, and the removed part stays recoverable in the file.
+  FFmpeg was passed over because a fast cut lands on keyframes and the library
+  offers no way to run it directly.
+- **Only a shared video, or a clip that was never shared, is ever deleted
+  automatically.** Choosing a share target records the files to remove in
+  `SettingsPreferences` as pending deletion.
   If the app is closed before the developer comes back, `VideoRepository.prepare`
-  deletes that file at the next launch and clears the record. A video that was
+  deletes those files at the next launch and clears the record. A video that was
   downloaded but never shared is the developer's file in a folder they can
   see: it stays in Downloads until they press Delete, even when a new link
   replaces it on screen.
@@ -243,8 +266,8 @@ reason.
   that was just handled is therefore never fetched twice, and deleting a video
   does not make the app fetch the same link again.
 - **A new link on the clipboard replaces the video on screen** without deleting
-  it (`VideoRepository.release`), except while a download is running, when the
-  clipboard is ignored.
+  it (`VideoRepository.release`), except while a download or a trim is running or
+  a share is about to open, when the clipboard is ignored.
 - **Drawing work that repeats every frame is cached.** `IridescentGlow` builds
   its five radial brushes and its fade once per size in `drawWithCache` and only
   moves them while drifting; `ProgressRing` remembers its sweep brush; and
@@ -332,7 +355,9 @@ reason.
   36, `minSdk` 26, Java 17), so one machine builds both. `youtubedl-android` is
   0.18.1, the newest on Maven Central when the app was written.
 - **Unverified until the developer runs it:** the whole app, since Claude never
-  builds. In particular: Gradle sync with `youtubedl-android` 0.18.1 on AGP
+  builds. In particular: Media3 1.11.1 with this toolchain and with R8; whether
+  Transformer trims audio-only M4A files, which its documentation does not say;
+  how exact the cut is on each site's files; Gradle sync with `youtubedl-android` 0.18.1 on AGP
   9.1.1; that the library's native binaries load with `targetSdk` 36 and
   `useLegacyPackaging`; the R8 keep rules in `proguard-rules.pro`, which are a
   cautious guess; yt-dlp's real answers for Instagram and Facebook links; and
@@ -350,8 +375,9 @@ working, or a video is ready.
 Three rules keep it honest:
 
 1. **Colour is a signal, not decoration.** The iridescent gradient appears in
-   exactly three places: the glow behind the heading, the download ring, and the
-   strip that carries the download's status. Nothing else is tinted.
+   exactly four places: the glow behind the heading, the download ring, the
+   strip that carries the download's status, and the selected part of the trim
+   bar. Nothing else is tinted.
 2. **Black is the only action colour.** The primary button, the active icon
    button and the selected option are near-black. There is no brand hue.
 3. **Depth comes from layering, not shadow.** Ground, then a greige tray, then
@@ -384,7 +410,7 @@ Three rules keep it honest:
 
 `AppColors` is an `object` of `Color` vals in name order, plus one list,
 `iridescent`, holding the five glow stops in the order butter, rose, lilac, sky,
-mint. Every gradient is built from that list, so the three gradient components
+mint. Every gradient is built from that list, so the four gradient components
 can never drift apart. `textTertiary` is for large text and icons only; anything
 at body size or smaller uses `textSecondary` or darker, so it stays readable on
 the ground. The Material `lightColorScheme` in `GrabClipTheme` maps every slot
@@ -404,6 +430,8 @@ Radii: `radiusTag 6`, `radiusField 12`, `radiusButton 12`, `radiusCard 20`,
 two corners stay concentric; change one and the other follows.
 Icons: `icon 20`, `iconButton 40`, `iconEmptyState 32`, `emptyStateIcon 80`.
 Controls: `checkBox 24`, `chipHeight 36`, `switchHeight 28`, `switchWidth 48`.
+Player and trim bar: `playerMaxHeight 320`, `playhead 12`, `playheadStroke 2`,
+`trimHandle 4`, `trimHandleHeight 32`, `trimTrack 6`.
 Indicators: `progressIndicator 20`, `progressRing 200`, `ringStroke 14`,
 `glowHeight 320`. Edges: `fadingEdge 32`.
 
@@ -471,7 +499,8 @@ every style is built by one private `style(...)` helper.
   `hairline` `primary` border and `textPrimary` label, same metrics.
   `DangerButton`: the same outline in `danger`.
 - **Icon button** (`AppIconButton`) — an `iconButton` square, `radiusField`,
-  `surfaceCard` fill with an Outlined icon in `textPrimary`. The active or
+  `surfaceCard` fill with an Outlined icon in `textPrimary`. The play and pause
+  button is a circle (`isCircular`); every other one keeps the rounded square. The active or
   primary one inverts: `primary` fill, `primaryOn` icon.
 - **Switch** (`AppSwitch`) — a `switchWidth` by `switchHeight` pill: `primary`
   track with a `primaryOn` thumb when on, `surfaceSunken` track with a
@@ -486,11 +515,21 @@ every style is built by one private `style(...)` helper.
   `ringStroke` round-capped stroke: the track in `surfaceSunken`, the progress
   as a sweep gradient through the `iridescent` stops, the percentage centred in
   `metric`, and the quality and its estimated size under it in `listMeta`.
+- **Clip player** (`ClipPlayer`) — the video on a `primary` ground, `radiusField`,
+  at most `playerMaxHeight` tall, with a round play button while paused; a tap
+  anywhere plays or pauses. Audio shows only the button. It shares one card with
+  the trim bar.
+- **Trim bar** (`TrimBar`) — `controlHeight` tall: a `surfaceSunken` track, the
+  selection filled with the `iridescent` stops from one end to the other, its
+  two slim handles in `primary`, and a round playhead. The
+  handles are thin to look at but answer to a touch within `xl` of them. The start,
+  the selected length and the end sit under it in `listMeta`. It always reads
+  left to right, and it opts out of the system back gesture.
 - **Glow strip** (`GlowStrip`) — a `controlHeight` bar, `radiusField`, filled
   with a horizontal gradient of the `iridescent` stops, carrying one line of
   status in `listPrimary` and a trailing icon button. It is the only gradient
-  the user can touch, and it appears only while a download is running or a
-  video is ready.
+  the user can touch, and it appears only while a download or a trim is running
+  or a video is ready.
 - **No divider lines.** Cards and trays are separated by space, never by a
   line. `divider` colours the sheet's drag handle and a disabled button's
   border.

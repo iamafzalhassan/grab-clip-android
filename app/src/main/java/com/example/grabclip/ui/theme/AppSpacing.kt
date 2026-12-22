@@ -17,6 +17,9 @@ object AppSpacing {
     val iconEmptyState: Dp = 32.dp
     val lg: Dp = 16.dp
     val md: Dp = 12.dp
+    val playerMaxHeight: Dp = 320.dp
+    val playhead: Dp = 12.dp
+    val playheadStroke: Dp = 2.dp
     val progressIndicator: Dp = 20.dp
     val progressRing: Dp = 200.dp
     val radiusButton: Dp = 12.dp
@@ -31,6 +34,9 @@ object AppSpacing {
     val switchWidth: Dp = 48.dp
     val topBarHeight: Dp = 56.dp
     val trayPadding: Dp = 8.dp
+    val trimHandle: Dp = 4.dp
+    val trimHandleHeight: Dp = 32.dp
+    val trimTrack: Dp = 6.dp
     val xl: Dp = 24.dp
     val xs: Dp = 4.dp
     val xxl: Dp = 40.dp

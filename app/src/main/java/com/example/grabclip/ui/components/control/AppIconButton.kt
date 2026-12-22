@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -16,8 +17,8 @@ import com.example.grabclip.ui.theme.AppColors
 import com.example.grabclip.ui.theme.AppSpacing
 
 @Composable
-fun AppIconButton(contentDescription: String, onClick: () -> Unit, icon: ImageVector, modifier: Modifier = Modifier, isInverted: Boolean = false) {
-    val shape = RoundedCornerShape(AppSpacing.radiusField)
+fun AppIconButton(contentDescription: String, onClick: () -> Unit, icon: ImageVector, modifier: Modifier = Modifier, isCircular: Boolean = false, isInverted: Boolean = false) {
+    val shape = if (isCircular) CircleShape else RoundedCornerShape(AppSpacing.radiusField)
 
     Box(
         modifier = modifier

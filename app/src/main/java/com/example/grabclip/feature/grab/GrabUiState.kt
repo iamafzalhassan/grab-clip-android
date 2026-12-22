@@ -3,14 +3,17 @@ package com.example.grabclip.feature.grab
 import androidx.compose.runtime.Immutable
 import com.example.grabclip.domain.download.DownloadedVideo
 import com.example.grabclip.domain.link.VideoLink
+import com.example.grabclip.domain.trim.TrimSelection
 import com.example.grabclip.domain.video.VideoDetails
 import com.example.grabclip.domain.video.VideoError
 import com.example.grabclip.domain.video.VideoQuality
 
-enum class GrabPhase { CHOOSING, DOWNLOADING, EMPTY, FAILED, FETCHING, READY }
+enum class GrabPhase { CHOOSING, DOWNLOADING, EMPTY, FAILED, FETCHING, READY, TRIMMING }
 
 sealed interface GrabEvent {
     data object CancelDownload : GrabEvent
+
+    data object CancelTrim : GrabEvent
 
     data class ClipboardRead(val isManual: Boolean, val text: String?) : GrabEvent
 
@@ -20,16 +23,26 @@ sealed interface GrabEvent {
 
     data object Download : GrabEvent
 
+    data class DurationKnown(val durationMs: Long) : GrabEvent
+
     data object Retry : GrabEvent
 
     data object Returned : GrabEvent
 
     data class SelectQuality(val quality: VideoQuality) : GrabEvent
 
+    data class SelectTrim(val selection: TrimSelection) : GrabEvent
+
+    data object Share : GrabEvent
+
     data object ShareFailed : GrabEvent
+
+    data object ShareOpened : GrabEvent
 }
 
 sealed interface GrabFeedback {
+    data object ClipKept : GrabFeedback
+
     data object DownloadCancelled : GrabFeedback
 
     data class DownloadFailed(val error: VideoError) : GrabFeedback
@@ -37,6 +50,10 @@ sealed interface GrabFeedback {
     data object LinkNotFound : GrabFeedback
 
     data object ShareFailed : GrabFeedback
+
+    data object TrimCancelled : GrabFeedback
+
+    data object TrimFailed : GrabFeedback
 
     data object VideoDeleted : GrabFeedback
 
@@ -46,9 +63,11 @@ sealed interface GrabFeedback {
 @Immutable
 data class GrabUiState(
     val progress: Float = 0f,
+    val shareRequest: DownloadedVideo? = null,
     val video: DownloadedVideo? = null,
     val feedback: GrabFeedback? = null,
     val phase: GrabPhase = GrabPhase.EMPTY,
+    val selection: TrimSelection? = null,
     val details: VideoDetails? = null,
     val error: VideoError? = null,
     val link: VideoLink? = null,

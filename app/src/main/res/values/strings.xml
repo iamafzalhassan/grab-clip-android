@@ -3,10 +3,13 @@
     <string name="app_name">GrabClip</string>
 
     <string name="action_cancel_download">Cancel Download</string>
+    <string name="action_cancel_trimming">Cancel Trimming</string>
     <string name="action_delete">Delete</string>
     <string name="action_done">Done</string>
     <string name="action_download">Download</string>
     <string name="action_paste_link">Paste Link</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_play">Play</string>
     <string name="action_settings">Settings</string>
     <string name="action_share">Share</string>
     <string name="action_try_again">Try Again</string>
@@ -23,7 +26,9 @@
     <string name="heading_fetching_primary">Link found,</string>
     <string name="heading_fetching_secondary">reading the details</string>
     <string name="heading_ready_primary">All set,</string>
-    <string name="heading_ready_secondary">share it anywhere</string>
+    <string name="heading_ready_secondary">trim it or share it</string>
+    <string name="heading_trimming_primary">Trimming,</string>
+    <string name="heading_trimming_secondary">keeping only your part</string>
 
     <string name="empty_message">Copy a YouTube, Instagram, Facebook or TikTok video link, then open GrabClip. It picks the link up on its own.</string>
 
@@ -44,7 +49,13 @@
     <string name="download_summary">%1$s · about %2$s</string>
     <string name="progress_percent">%1$d%%</string>
     <string name="ready_summary">%1$s · %2$s · ready to share</string>
+    <string name="ready_summary_trimmed">%1$s · %2$s clip · ready to share</string>
     <string name="ready_summary_unsized">%1$s · ready to share</string>
+
+    <string name="player_failed">This phone can\'t play the file here, but you can still share it.</string>
+    <string name="trim_bar">Trim bar. Drag the ends to choose the part to share.</string>
+    <string name="trim_length">%1$s selected</string>
+    <string name="trim_progress">Trimming · %1$d%%</string>
 
     <string name="error_failed">GrabClip couldn\'t read this video. Update the downloader in Settings, then try again.</string>
     <string name="error_login_required">This video needs a sign-in, so it can\'t be downloaded. Only public videos work.</string>
@@ -53,11 +64,14 @@
     <string name="error_unavailable">This video is no longer available. It may have been removed or made private.</string>
     <string name="error_unsupported">This link doesn\'t lead to a video GrabClip can download. Copy the video\'s own link and try again.</string>
 
+    <string name="feedback_clip_kept">Only your clip was kept. It is in Downloads, in the GrabClip folder.</string>
     <string name="feedback_download_cancelled">Download cancelled. Nothing was saved on this phone.</string>
     <string name="feedback_link_not_found">No video link on the clipboard. Copy a YouTube, Instagram, Facebook or TikTok link first.</string>
     <string name="feedback_share_failed">No app could take the video. Install an app that accepts videos, then share again.</string>
+    <string name="feedback_trim_cancelled">Trimming cancelled. The full video is still here.</string>
+    <string name="feedback_trim_failed">That part couldn\'t be trimmed. The full video is still here, so try again or share it whole.</string>
     <string name="feedback_video_deleted">Shared and deleted. The video is no longer in Downloads.</string>
-    <string name="feedback_video_kept">Saved to Downloads, in the GrabClip folder. It stays there after you share it.</string>
+    <string name="feedback_video_kept">Saved to Downloads, in the GrabClip folder. If you trim it, only the clip you share stays.</string>
 
     <string name="settings_delete_message_off">Kept in Downloads after sharing</string>
     <string name="settings_delete_message_on">Removed from Downloads once shared</string>
@@ -75,4 +89,5 @@
 
     <string name="notification_channel_downloads">Downloads</string>
     <string name="notification_downloading_title">Downloading video</string>
+    <string name="notification_trimming_title">Trimming video</string>
 </resources>

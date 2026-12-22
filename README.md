@@ -5,7 +5,7 @@
 ![yt-dlp](https://img.shields.io/badge/engine-yt--dlp_%2B_FFmpeg-FF0000)
 ![Platform](https://img.shields.io/badge/platform-Android_8.0%2B_(arm64)-3DDC84?logo=android&logoColor=white)
 
-A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Copy a YouTube, Instagram, Facebook or TikTok link, open GrabClip, and it picks the link up on its own: the title, duration and available qualities appear, one tap downloads the one you want, and the file goes straight to the Android share sheet.
+A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Copy a YouTube, Instagram, Facebook or TikTok link, open GrabClip, and it picks the link up on its own: the title, duration and available qualities appear, one tap downloads the one you want, you can play it and trim it, and the file goes straight to the Android share sheet.
 
 There is no text field, no account, no sign-in and no history. GrabClip handles public videos only and keeps one video at a time. It's a personal project: it's sideloaded and never published.
 
@@ -19,7 +19,8 @@ There is no text field, no account, no sign-in and no history. GrabClip handles 
 - **Files that play everywhere**: always MP4 with H.264 video and AAC audio, chosen over higher-bitrate VP9 or AV1 because the point of the file is to be shared.
 - **Downloads that survive leaving the app**: a foreground service keeps the download alive in the background, with the percentage in a notification. A download can be cancelled at any time, and nothing is left behind.
 - **Saved to Downloads**, in `Download/GrabClip`, with a clean file name taken from the video's title.
-- **Delete After Sharing**, on by default: once a video has been shared, it is removed from Downloads when you come back to the app. With the setting off, every video stays.
+- **Play and trim before sharing**: drag two handles to pick the part you want, replay it, then share. Only the final cut is kept, never the full video as well.
+- **Delete After Sharing**, on by default: once a video has been shared, it is removed from Downloads when you come back to the app. With the setting off, the video or clip you shared stays.
 - **A downloader that keeps up**: yt-dlp updates itself once a day at launch, and on demand from Settings, because an old yt-dlp is the usual reason a site stops working.
 - **Plain-language errors** for no connection, no storage space, a removed video, a video that needs a sign-in, and a link that isn't a video.
 - **No images, ever.** No thumbnails are loaded or cached; every thumbnail the extractor returns is ignored.
@@ -39,7 +40,7 @@ There is no text field, no account, no sign-in and no history. GrabClip handles 
 3. **Downloading.** `FormatSelector` turns the chosen quality into a yt-dlp format string that prefers H.264 (YouTube's `avc1`, TikTok's `h264`) and M4A and caps every fallback at the chosen height. YouTube serves anything above 720p as separate video and audio streams, which FFmpeg merges into one MP4.
 4. **Reporting progress.** A merged download reports 0 to 100 twice, video then audio. `DownloadProgress` gives the first stream the first nine tenths and the rest the last tenth, and never moves backwards.
 5. **Saving.** yt-dlp works in `cacheDir/downloads`, and the finished file is copied into `Download/GrabClip` through `MediaStore`, so no storage permission is needed. The cache is emptied at launch, before each download and after a failure or a cancel.
-6. **Sharing and cleaning up.** The share sheet reports the chosen app to `ShareResultReceiver`. Android never says when that app has finished reading the file, so the video is deleted the next time GrabClip comes to the foreground, or at the next launch if it was closed. A video that was never shared is never deleted automatically.
+6. **Sharing and cleaning up.** The share sheet reports the chosen app to `ShareResultReceiver`. Android never says when that app has finished reading the file, so the video is deleted the next time GrabClip comes to the foreground, or at the next launch if it was closed. A downloaded video that was never shared is never deleted automatically; once a clip trimmed from it is shared, the clip replaces it.
 
 ## Tech stack
 
@@ -85,7 +86,7 @@ app/src/main/java/com/example/grabclip/
     ui/components/          Shared components: control/, display/, feedback/, sheet/
     ui/format/              DurationFormat, SizeFormat, QualityLabel
     common/                 StateSharing
-    feature/grab/           The grab screen: link, qualities, download, share
+    feature/grab/           The grab screen: link, qualities, download, play, trim, share
     feature/settings/       Settings sheet: quality, delete after sharing, downloader update
 tools/mark.js               Generates the launcher and splash vector mark
 ```

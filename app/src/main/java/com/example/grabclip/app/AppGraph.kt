@@ -2,6 +2,7 @@ package com.example.grabclip.app
 
 import android.content.Context
 import com.example.grabclip.data.local.SettingsPreferences
+import com.example.grabclip.data.media.VideoTrimmer
 import com.example.grabclip.data.remote.VideoExtractor
 import com.example.grabclip.data.repository.VideoRepository
 import com.example.grabclip.data.storage.VideoFiles
@@ -19,6 +20,6 @@ class AppGraph(context: Context) {
     private val videoFiles: VideoFiles = VideoFiles(context.applicationContext)
 
     val videoRepository: VideoRepository by lazy {
-        VideoRepository(extractor = videoExtractor, files = videoFiles, onDownloadStarted = { DownloadService.start(context.applicationContext) }, scope = scope, settings = settings)
+        VideoRepository(extractor = videoExtractor, files = videoFiles, onWorkStarted = { DownloadService.start(context.applicationContext) }, scope = scope, settings = settings, trimmer = VideoTrimmer(context.applicationContext))
     }
 }

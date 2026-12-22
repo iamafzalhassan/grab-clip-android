@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -17,14 +18,17 @@ import com.example.grabclip.GrabClipApplication
 import com.example.grabclip.MainActivity
 import com.example.grabclip.R
 import com.example.grabclip.domain.download.DownloadState
+import com.example.grabclip.domain.trim.TrimState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private data class WorkProgress(val percent: Int, @param:StringRes val titleRes: Int)
 
 class DownloadService : Service() {
     companion object {
@@ -52,11 +56,16 @@ class DownloadService : Service() {
         if (watchJob != null) return
         val repository = (application as GrabClipApplication).graph.videoRepository
         watchJob = scope.launch {
-            repository.download
-                .map { state -> (state as? DownloadState.Running)?.let { running -> (running.fraction * PERCENT_SCALE).toInt() } }
+            combine(repository.download, repository.trim) { download, trim -> toProgress(download = download, trim = trim) }
                 .distinctUntilChanged()
-                .collect { percent -> if (percent == null) finish() else notifications.notify(NOTIFICATION_ID, buildNotification(percent)) }
+                .collect { progress -> if (progress == null) finish() else notifications.notify(NOTIFICATION_ID, buildNotification(progress)) }
         }
+    }
+
+    private fun toProgress(download: DownloadState, trim: TrimState): WorkProgress? = when {
+        download is DownloadState.Running -> WorkProgress(percent = (download.fraction * PERCENT_SCALE).toInt(), titleRes = R.string.notification_downloading_title)
+        trim is TrimState.Running -> WorkProgress(percent = (trim.fraction * PERCENT_SCALE).toInt(), titleRes = R.string.notification_trimming_title)
+        else -> null
     }
 
     private fun finish() {
@@ -64,16 +73,16 @@ class DownloadService : Service() {
         stopSelf()
     }
 
-    private fun buildNotification(percent: Int): Notification {
+    private fun buildNotification(progress: WorkProgress): Notification {
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setColor(ContextCompat.getColor(this, R.color.brand_ink))
             .setContentIntent(openApp)
-            .setContentText(getString(R.string.progress_percent, percent))
-            .setContentTitle(getString(R.string.notification_downloading_title))
+            .setContentText(getString(R.string.progress_percent, progress.percent))
+            .setContentTitle(getString(progress.titleRes))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setProgress(PERCENT_SCALE, percent, false)
+            .setProgress(PERCENT_SCALE, progress.percent, false)
             .setSilent(true)
             .setSmallIcon(R.drawable.ic_notification)
             .build()
@@ -88,7 +97,9 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(0), type)
+        val repository = (application as GrabClipApplication).graph.videoRepository
+        val progress = toProgress(download = repository.download.value, trim = repository.trim.value) ?: WorkProgress(percent = 0, titleRes = R.string.notification_downloading_title)
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(progress), type)
         watchDownload()
         return START_NOT_STICKY
     }

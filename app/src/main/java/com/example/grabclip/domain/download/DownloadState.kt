@@ -15,4 +15,6 @@ sealed interface DownloadState {
 }
 
 @Immutable
-data class DownloadedVideo(val isKept: Boolean, val sizeBytes: Long, val mimeType: String, val path: String, val title: String, val uri: String, val quality: VideoQuality)
+data class DownloadedVideo(val isKept: Boolean, val sizeBytes: Long, val mimeType: String, val path: String, val title: String, val uri: String, val quality: VideoQuality) {
+    val location: String get() = path.ifEmpty { uri }
+}

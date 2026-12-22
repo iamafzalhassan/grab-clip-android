@@ -18,6 +18,7 @@ import java.io.IOException
 import java.util.UUID
 
 private const val AUTHORITY_SUFFIX: String = ".files"
+private const val CONTENT_PREFIX: String = "content:"
 private const val FALLBACK_MIME_TYPE: String = "video/*"
 private const val SHARED_FOLDER: String = "GrabClip"
 private const val TEMPORARY_FOLDER: String = "downloads"
@@ -33,12 +34,12 @@ class VideoFiles(private val context: Context) {
         temporaryRoot.deleteRecursively()
     }
 
-    fun deleteShared(path: String, uri: String) {
+    fun deleteShared(location: String) {
         try {
-            if (path.isNotEmpty()) {
-                File(path).delete()
-            } else if (uri.isNotEmpty()) {
-                context.contentResolver.delete(uri.toUri(), null, null)
+            if (location.startsWith(CONTENT_PREFIX)) {
+                context.contentResolver.delete(location.toUri(), null, null)
+            } else {
+                File(location).delete()
             }
         } catch (exception: RuntimeException) {
             return
@@ -98,6 +99,11 @@ class VideoFiles(private val context: Context) {
 
     private fun copyToAppDownloads(file: File): File {
         val folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IOException("shared storage is not available")
-        return file.copyTo(overwrite = true, target = File(folder, file.name))
+        return file.copyTo(target = unusedFile(folder = folder, source = file))
+    }
+
+    private fun unusedFile(folder: File, source: File): File {
+        val names = generateSequence(1) { number -> number + 1 }.map { number -> "${source.nameWithoutExtension} ($number).${source.extension}" }
+        return (sequenceOf(source.name) + names).map { name -> File(folder, name) }.first { candidate -> !candidate.exists() }
     }
 }
