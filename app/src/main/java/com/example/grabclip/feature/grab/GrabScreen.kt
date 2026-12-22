@@ -291,7 +291,7 @@ private fun ClipEditor(
                         onNudge = { handle, amount ->
                             val changed = if (handle == TrimHandle.START) selection.withStart(selection.startMs + amount) else selection.withEnd(selection.endMs + amount)
                             onEdit(edit.copy(selection = changed))
-                            player.scrubTo(if (handle == TrimHandle.START) changed.startMs else changed.endMs)
+                            player.preview(frame = if (handle == TrimHandle.START) changed.startMs else changed.endMs, start = changed.startMs)
                         },
                         position = { player.positionMs },
                         selection = selection,

@@ -216,7 +216,8 @@ reason.
   phase the Next Link card offers Load Now.
 - **The trim ends can be moved a tenth of a second at a time** with − and +
   buttons, because a finger cannot be that exact on a long video. A nudge shows
-  the frame at that end, and play still begins at the start handle.
+  the frame at that end while the playhead stays on the start handle, as after a
+  drag, so play begins there.
 - **Sound and size are part of the same edit as the trim** (`ClipEdit`), applied
   in one pass at Share and saved as one file. Sound Only writes M4A. Smaller
   File limits the short side to 480 and the video to half the file's bitrate,

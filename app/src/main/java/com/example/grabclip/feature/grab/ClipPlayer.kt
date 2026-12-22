@@ -161,6 +161,7 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
     }
 
     fun advance() {
+        if (!player.isPlaying) return
         val current = player.currentPosition
         val end = selection?.endMs ?: Long.MAX_VALUE
         if (current >= end) rewind() else positionMs = current
@@ -172,6 +173,13 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
             positionMs = selection?.startMs ?: 0L
         }
         seek(positionMs)
+    }
+
+    fun preview(frame: Long, start: Long) {
+        player.pause()
+        player.setScrubbingModeEnabled(true)
+        positionMs = start
+        seek(frame)
     }
 
     fun recover() {
