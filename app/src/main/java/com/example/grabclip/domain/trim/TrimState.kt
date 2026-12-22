@@ -8,7 +8,7 @@ sealed interface TrimState {
 
     data object Idle : TrimState
 
-    data class Ready(val clip: DownloadedVideo, val selection: TrimSelection) : TrimState
+    data class Ready(val edit: ClipEdit, val clip: DownloadedVideo) : TrimState
 
     data class Running(val fraction: Float) : TrimState
 }

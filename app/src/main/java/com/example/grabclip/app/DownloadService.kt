@@ -1,5 +1,6 @@
 package com.example.grabclip.app
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -28,14 +29,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+private data class ReadyNotice(val title: String, @param:StringRes val titleRes: Int)
+
 private data class WorkProgress(val percent: Int, @param:StringRes val titleRes: Int)
 
 class DownloadService : Service() {
     companion object {
         private const val NOTIFICATION_ID: Int = 1
         private const val PERCENT_SCALE: Int = 100
+        private const val READY_NOTIFICATION_ID: Int = 2
 
         private const val CHANNEL_ID: String = "downloads"
+        private const val READY_CHANNEL_ID: String = "ready"
+
+        fun clearReady(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(READY_NOTIFICATION_ID)
 
         fun start(context: Context) {
             try {
@@ -52,13 +59,23 @@ class DownloadService : Service() {
 
     private var watchJob: Job? = null
 
+    private var lastProgress: WorkProgress? = null
+
     private fun watchDownload() {
         if (watchJob != null) return
         val repository = (application as GrabClipApplication).graph.videoRepository
         watchJob = scope.launch {
             combine(repository.download, repository.trim) { download, trim -> toProgress(download = download, trim = trim) }
                 .distinctUntilChanged()
-                .collect { progress -> if (progress == null) finish() else notifications.notify(NOTIFICATION_ID, buildNotification(progress)) }
+                .collect { progress ->
+                    if (progress == null) {
+                        announceReady(download = repository.download.value, trim = repository.trim.value)
+                        finish()
+                    } else {
+                        notifications.notify(NOTIFICATION_ID, buildNotification(progress))
+                    }
+                    lastProgress = progress
+                }
         }
     }
 
@@ -68,31 +85,57 @@ class DownloadService : Service() {
         else -> null
     }
 
+    private fun announceReady(download: DownloadState, trim: TrimState) {
+        val notice = toNotice(download = download, trim = trim) ?: return
+        if (isAppVisible()) return
+        val notification = NotificationCompat.Builder(this, READY_CHANNEL_ID)
+            .setAutoCancel(true)
+            .setColor(ContextCompat.getColor(this, R.color.brand_ink))
+            .setContentIntent(openApp())
+            .setContentText(notice.title)
+            .setContentTitle(getString(notice.titleRes))
+            .setSmallIcon(R.drawable.ic_notification)
+            .build()
+        notifications.notify(READY_NOTIFICATION_ID, notification)
+    }
+
+    private fun toNotice(download: DownloadState, trim: TrimState): ReadyNotice? = when (lastProgress?.titleRes) {
+        R.string.notification_downloading_title -> (download as? DownloadState.Completed)?.let { completed -> ReadyNotice(title = completed.video.title, titleRes = R.string.notification_ready_title) }
+        R.string.notification_trimming_title -> (trim as? TrimState.Ready)?.let { ready -> ReadyNotice(title = ready.clip.title, titleRes = R.string.notification_clip_ready_title) }
+        else -> null
+    }
+
+    private fun isAppVisible(): Boolean {
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
     private fun finish() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun buildNotification(progress: WorkProgress): Notification {
-        val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setColor(ContextCompat.getColor(this, R.color.brand_ink))
-            .setContentIntent(openApp)
-            .setContentText(getString(R.string.progress_percent, progress.percent))
-            .setContentTitle(getString(progress.titleRes))
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setProgress(PERCENT_SCALE, progress.percent, false)
-            .setSilent(true)
-            .setSmallIcon(R.drawable.ic_notification)
-            .build()
-    }
+    private fun buildNotification(progress: WorkProgress): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setColor(ContextCompat.getColor(this, R.color.brand_ink))
+        .setContentIntent(openApp())
+        .setContentText(getString(R.string.progress_percent, progress.percent))
+        .setContentTitle(getString(progress.titleRes))
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setProgress(PERCENT_SCALE, progress.percent, false)
+        .setSilent(true)
+        .setSmallIcon(R.drawable.ic_notification)
+        .build()
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(this, 0, MainActivity.launchIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         notifications.createNotificationChannel(NotificationChannel(CHANNEL_ID, getString(R.string.notification_channel_downloads), NotificationManager.IMPORTANCE_LOW))
+        notifications.createNotificationChannel(NotificationChannel(READY_CHANNEL_ID, getString(R.string.notification_channel_ready), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

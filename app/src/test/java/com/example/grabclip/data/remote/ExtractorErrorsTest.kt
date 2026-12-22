@@ -22,6 +22,8 @@ class ExtractorErrorsTest {
     @Test
     fun classifyRecognisesALinkThatIsNotAVideo() {
         assertEquals(VideoError.UNSUPPORTED, ExtractorErrors.classify("ERROR: Unsupported URL: https://example.com/page"))
+        assertEquals(VideoError.UNSUPPORTED, ExtractorErrors.classify("ERROR: [twitter] 123: No video could be found in this tweet"))
+        assertEquals(VideoError.UNSUPPORTED, ExtractorErrors.classify("ERROR: [Reddit] abc: No media found"))
     }
 
     @Test

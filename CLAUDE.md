@@ -1,8 +1,8 @@
 # GrabClip
 
 Android app that turns a copied video link into a file ready to share. Open the
-app with a YouTube, Instagram, Facebook or TikTok link on the clipboard and it detects
-the link, shows the video's title, duration and available qualities, downloads
+app with a YouTube, Instagram, Facebook, TikTok, X, Reddit or Pinterest link on
+the clipboard, or share the link to it from another app, and it detects the link, shows the video's title, duration and available qualities, downloads
 the chosen quality, plays it, lets the developer trim it, and hands the file to
 the Android share sheet. After sharing,
 the downloaded file is deleted, unless the developer has switched that off.
@@ -94,15 +94,15 @@ Single `app` module. Each top-level package is named for its role, following
 
 ```
 app/src/main/java/com/example/grabclip/
-    MainActivity, GrabClipApplication    platform entry points
+    MainActivity, ShareLinkActivity, GrabClipApplication    platform entry points
     app/                         App, AppGraph, DownloadService; the only package that sees every other one
     domain/                      pure Kotlin rules, no IO, no Compose UI
         link/                    VideoLink, VideoSource, VideoLinkParser
         video/                   VideoModels (VideoDetails, VideoQuality, VideoStream, VideoError), QualityCatalog, QualityPreference, FileNames
         download/                DownloadState, DownloadedVideo, ShareCleanup
-        trim/                    TrimSelection, TrimState
+        trim/                    TrimSelection, TrimState, ClipEdit (ClipSound), SmallerFile
     data/
-        local/                   SettingsPreferences
+        local/                   SettingsPreferences, SharedLinkInbox
         media/                   VideoTrimmer
         remote/                  VideoExtractor, EngineReleases, FormatSelector, DownloadProgress, ExtractorErrors, ExtractionException
         repository/              VideoRepository
@@ -116,7 +116,7 @@ app/src/main/java/com/example/grabclip/
         components/sheet/        AppModalSheet
         format/                  DurationFormat, SizeFormat, QualityLabel
     common/                      StateSharing
-    feature/grab/                ClipPlayer, TrimBar, GrabScreen, GrabViewModel, GrabUiState (GrabPhase, GrabEvent, GrabFeedback)
+    feature/grab/                ClipPlayer, TrimBar, ClipChoices, GrabScreen, GrabViewModel, GrabUiState (GrabPhase, GrabEvent, GrabFeedback)
     feature/settings/            SettingsSheet, SettingsViewModel, SettingsUiState (SettingsEvent, UpdateResult)
 app/src/main/res/font/           sf_pro_display_*.otf
 app/src/main/res/values/         strings.xml, colors.xml, themes.xml
@@ -185,7 +185,7 @@ reason.
   rule and all of its PDF rules, and QuietFeed's Room, WorkManager, RSS and
   notification rules.
 - **The engine is `youtubedl-android` (yt-dlp) with its FFmpeg module.**
-  `QuietFeed`'s NewPipeExtractor handles YouTube only; yt-dlp handles all four
+  `QuietFeed`'s NewPipeExtractor handles YouTube only; yt-dlp handles all the
   sites behind one interface. YouTube serves anything above 720p as separate
   video and audio streams, so FFmpeg is needed to merge them. The cost is a
   large APK, accepted for a personal app.
@@ -200,6 +200,31 @@ reason.
   any other MP4, and the size estimate treats `h264` as H.264. TikTok sometimes
   refuses requests without cookies; that is accepted, since there is no cookie
   import.
+- **X, Reddit and Pinterest followed**, at the developer's request. The parser
+  accepts X and Twitter `/status/` links, Reddit `/comments/` and `/s/` links
+  with `redd.it` and `v.redd.it`, and Pinterest `/pin/` links on any country
+  domain with `pin.it`. A post without a video is reported as an unsupported
+  link. The short links rely on yt-dlp following the redirect.
+- **A link can be shared straight into GrabClip.** `ShareLinkActivity` has no
+  screen: it puts the text in `SharedLinkInbox` and opens `MainActivity` in
+  GrabClip's own task, so the app never runs a second copy inside the other
+  app, and a rotation cannot deliver the same link twice. A shared link wins
+  over whatever is on the clipboard at that moment.
+- **A link that arrives while the app is busy waits.** One link is held, the
+  newest, in memory only. It loads by itself once the video on screen is deleted
+  or done with; a finished video is never pushed aside for it. In every other
+  phase the Next Link card offers Load Now.
+- **The trim ends can be moved a tenth of a second at a time** with − and +
+  buttons, because a finger cannot be that exact on a long video. A nudge shows
+  the frame at that end, and play still begins at the start handle.
+- **Sound and size are part of the same edit as the trim** (`ClipEdit`), applied
+  in one pass at Share and saved as one file. Sound Only writes M4A. Smaller
+  File limits the short side to 480 and the video to half the file's bitrate,
+  between 100 kbps and 1 Mbps, so it always re-encodes. Trim optimization is on
+  only for a plain cut.
+- **A notification says when a video or clip is ready**, only when GrabClip is
+  not on screen, on its own channel so it can make a sound. Opening the app
+  clears it. A failure is shown in the app, not notified.
 - **No thumbnail**, at the developer's request, which is the family's
   "no images, ever" rule in any case.
 - **Video titles may take three lines**, as in `QuietFeed`, because a single
@@ -269,9 +294,10 @@ reason.
   toast, and reads only a clip it has not seen. Paste Link always reads. A link
   that was just handled is therefore never fetched twice, and deleting a video
   does not make the app fetch the same link again.
-- **A new link on the clipboard replaces the video on screen** without deleting
-  it (`VideoRepository.release`), except while a download or a trim is running or
-  a share is about to open, when the clipboard is ignored.
+- **A new link replaces the video on screen** without deleting it
+  (`VideoRepository.release`), unless it was already shared and due to be
+  deleted. While a download or a trim is running or a share is about to open,
+  the link waits instead.
 - **Drawing work that repeats every frame is cached.** `IridescentGlow` builds
   its five radial brushes and its fade once per size in `drawWithCache` and only
   moves them while drifting; `ProgressRing` remembers its sweep brush; and
@@ -363,6 +389,8 @@ reason.
 - **Unverified until the developer runs it:** the whole app, since Claude never
   builds. In particular: Media3 1.11.1 with this toolchain and with R8; whether
   Transformer trims audio-only M4A files, which its documentation does not say;
+  how long Smaller File takes and how small it gets; yt-dlp's real answers for X,
+  Reddit and Pinterest, short links included;
   how exact the cut is on each site's files; Gradle sync with `youtubedl-android` 0.18.1 on AGP
   9.1.1; that the library's native binaries load with `targetSdk` 36 and
   `useLegacyPackaging`; the R8 keep rules in `proguard-rules.pro`, which are a

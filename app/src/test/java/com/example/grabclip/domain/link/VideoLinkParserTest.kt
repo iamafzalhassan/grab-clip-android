@@ -39,6 +39,26 @@ class VideoLinkParserTest {
         assertNull(VideoLinkParser.parse("https://www.tiktok.com/@someuser"))
         assertNull(VideoLinkParser.parse("https://www.tiktok.com/@someuser/video/"))
         assertNull(VideoLinkParser.parse("https://vm.tiktok.com/"))
+        assertNull(VideoLinkParser.parse("https://x.com/someuser"))
+        assertNull(VideoLinkParser.parse("https://www.reddit.com/r/videos/"))
+        assertNull(VideoLinkParser.parse("https://www.pinterest.com/someuser/board/"))
+        assertNull(VideoLinkParser.parse("https://notpinterest.com/pin/123456/"))
+    }
+
+    @Test
+    fun pinterestVideoLinksAreRecognised() {
+        assertEquals(VideoSource.PINTEREST, VideoLinkParser.parse("https://www.pinterest.com/pin/123456789/")?.source)
+        assertEquals(VideoSource.PINTEREST, VideoLinkParser.parse("https://in.pinterest.com/pin/123456789/")?.source)
+        assertEquals(VideoSource.PINTEREST, VideoLinkParser.parse("https://www.pinterest.co.uk/pin/123456789/")?.source)
+        assertEquals(VideoSource.PINTEREST, VideoLinkParser.parse("https://pin.it/abc123")?.source)
+    }
+
+    @Test
+    fun redditVideoLinksAreRecognised() {
+        assertEquals(VideoSource.REDDIT, VideoLinkParser.parse("https://www.reddit.com/r/videos/comments/abc123/some_title/")?.source)
+        assertEquals(VideoSource.REDDIT, VideoLinkParser.parse("https://old.reddit.com/r/videos/comments/abc123/some_title/")?.source)
+        assertEquals(VideoSource.REDDIT, VideoLinkParser.parse("https://www.reddit.com/r/videos/s/AbC123")?.source)
+        assertEquals(VideoSource.REDDIT, VideoLinkParser.parse("https://v.redd.it/abc123")?.source)
     }
 
     @Test
@@ -64,6 +84,13 @@ class VideoLinkParserTest {
         assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://vt.tiktok.com/ZSabc123/")?.source)
         assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://www.tiktok.com/t/ZTabc123/")?.source)
         assertEquals(VideoSource.TIKTOK, VideoLinkParser.parse("https://m.tiktok.com/v/7300000000000000000.html")?.source)
+    }
+
+    @Test
+    fun xVideoLinksAreRecognised() {
+        assertEquals(VideoSource.X, VideoLinkParser.parse("https://x.com/someuser/status/1234567890?s=20")?.source)
+        assertEquals(VideoSource.X, VideoLinkParser.parse("https://twitter.com/someuser/status/1234567890")?.source)
+        assertEquals(VideoSource.X, VideoLinkParser.parse("https://mobile.twitter.com/someuser/status/1234567890")?.source)
     }
 
     @Test

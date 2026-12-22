@@ -11,7 +11,7 @@ import com.example.grabclip.domain.download.DownloadedVideo
 import com.example.grabclip.domain.download.ShareCleanup
 import com.example.grabclip.domain.download.ShareOutcome
 import com.example.grabclip.domain.link.VideoLink
-import com.example.grabclip.domain.trim.TrimSelection
+import com.example.grabclip.domain.trim.ClipEdit
 import com.example.grabclip.domain.trim.TrimState
 import com.example.grabclip.domain.video.VideoDetails
 import com.example.grabclip.domain.video.VideoError
@@ -134,9 +134,7 @@ class VideoRepository(
     suspend fun release() = withContext(Dispatchers.IO) {
         cleanup.withLock {
             if (state.value !is DownloadState.Running && trimState.value !is TrimState.Running) {
-                if (!isShareTargetChosen) {
-                    deletePending()
-                }
+                deletePending()
                 reset(DownloadState.Idle)
             }
         }
@@ -149,7 +147,7 @@ class VideoRepository(
         downloadJob = scope.launch(Dispatchers.IO) { runDownload(details = details, quality = quality) }
     }
 
-    fun startTrim(selection: TrimSelection) {
+    fun startTrim(edit: ClipEdit) {
         val video = completedVideo ?: return
         if (trimState.value is TrimState.Running) return
         val previous = clip
@@ -157,7 +155,7 @@ class VideoRepository(
         sharing = null
         trimState.value = TrimState.Running(0f)
         onWorkStarted()
-        trimJob = scope.launch(Dispatchers.IO) { runTrim(previous = previous, selection = selection, video = video) }
+        trimJob = scope.launch(Dispatchers.IO) { runTrim(edit = edit, previous = previous, video = video) }
     }
 
     private fun deletePending() {
@@ -204,20 +202,20 @@ class VideoRepository(
 
     private fun errorOf(failure: Exception): VideoError = if (ExtractorErrors.isOutOfSpace(failure)) VideoError.NO_SPACE else VideoError.FAILED
 
-    private suspend fun runTrim(previous: DownloadedVideo?, video: DownloadedVideo, selection: TrimSelection) {
+    private suspend fun runTrim(edit: ClipEdit, video: DownloadedVideo, previous: DownloadedVideo?) {
         val context = currentCoroutineContext()
         var finished: DownloadedVideo? = null
         try {
             previous?.let { unshared -> files.deleteShared(unshared.location) }
             settings.clearPendingDeletes()
             val directory = files.newJobDirectory()
-            val isAudioOnly = video.quality.isAudioOnly
-            trimmer.trim(isAudioOnly = isAudioOnly, onProgress = ::onTrimProgress, output = File(directory, if (isAudioOnly) AUDIO_CLIP_NAME else VIDEO_CLIP_NAME), selection = selection, uri = video.uri)
-            val clip = files.finish(directory = directory, ensureActive = context::ensureActive, isKept = video.isKept, quality = video.quality, title = video.title)
+            val quality = edit.qualityOf(video.quality)
+            trimmer.trim(edit = edit, onProgress = ::onTrimProgress, output = File(directory, if (quality.isAudioOnly) AUDIO_CLIP_NAME else VIDEO_CLIP_NAME), video = video)
+            val clip = files.finish(directory = directory, ensureActive = context::ensureActive, isKept = video.isKept, quality = quality, title = video.title)
             finished = clip
             settings.setPendingDeletes(setOf(clip.location))
             context.ensureActive()
-            trimState.value = TrimState.Ready(clip = clip, selection = selection)
+            trimState.value = TrimState.Ready(clip = clip, edit = edit)
         } catch (exception: CancellationException) {
             failTrim(finished = finished, next = TrimState.Idle)
             throw exception

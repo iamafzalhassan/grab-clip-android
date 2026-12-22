@@ -191,6 +191,10 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
         seek(target)
     }
 
+    fun setMuted(isMuted: Boolean) {
+        player.volume = if (isMuted) 0f else 1f
+    }
+
     fun stop() = player.stop()
 
     fun toggle() {

@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,16 +30,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.grabclip.R
 import com.example.grabclip.domain.trim.TrimSelection
+import com.example.grabclip.ui.components.control.AppIconButton
 import com.example.grabclip.ui.format.DurationFormat
 import com.example.grabclip.ui.theme.AppColors
 import com.example.grabclip.ui.theme.AppSpacing
 import com.example.grabclip.ui.theme.AppTextStyles
 import kotlin.math.abs
 
-private const val MILLIS_PER_SECOND: Long = 1_000L
+private const val NUDGE_MS: Long = 100L
 
 enum class TrimHandle { END, POSITION, START }
 
@@ -63,6 +70,7 @@ fun TrimBar(
     position: () -> Long,
     onDragEnd: (TrimHandle) -> Unit,
     onDrag: (TrimHandle, Long) -> Unit,
+    onNudge: (TrimHandle, Long) -> Unit,
     selection: TrimSelection,
     modifier: Modifier = Modifier,
 ) {
@@ -108,19 +116,35 @@ fun TrimBar(
                 drawTrimBar(brush = glow, positionMs = selection.clamp(currentPosition()), selection = selection)
             }
             TrimTimes(selection = selection)
+            if (selection.isTrimmable) {
+                TrimNudges(onNudge = { handle, amount -> if (isEnabled) onNudge(handle, amount) }, selection = selection)
+            }
         }
     }
 }
 
 @Composable
 private fun TrimTimes(selection: TrimSelection, modifier: Modifier = Modifier) {
-    val end = (selection.endMs / MILLIS_PER_SECOND).toInt()
-    val start = (selection.startMs / MILLIS_PER_SECOND).toInt()
-
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(maxLines = 1, style = AppTextStyles.listMeta, text = DurationFormat.format(start))
-        Text(maxLines = 1, style = AppTextStyles.listMeta.copy(color = AppColors.textPrimary), text = stringResource(R.string.trim_length, DurationFormat.format(end - start)))
-        Text(maxLines = 1, style = AppTextStyles.listMeta, text = DurationFormat.format(end))
+        Text(maxLines = 1, style = AppTextStyles.listMeta, text = DurationFormat.formatTenths(selection.startMs))
+        Text(maxLines = 1, style = AppTextStyles.listMeta, text = DurationFormat.formatTenths(selection.endMs))
+    }
+}
+
+@Composable
+private fun TrimNudges(onNudge: (TrimHandle, Long) -> Unit, selection: TrimSelection, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        AppIconButton(contentDescription = stringResource(R.string.action_start_earlier), icon = Icons.Outlined.Remove, onClick = { onNudge(TrimHandle.START, -NUDGE_MS) })
+        AppIconButton(contentDescription = stringResource(R.string.action_start_later), icon = Icons.Outlined.Add, onClick = { onNudge(TrimHandle.START, NUDGE_MS) })
+        Text(
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = AppTextStyles.listMeta.copy(color = AppColors.textPrimary, textAlign = TextAlign.Center),
+            text = stringResource(R.string.trim_length, DurationFormat.formatTenths(selection.endMs - selection.startMs)),
+        )
+        AppIconButton(contentDescription = stringResource(R.string.action_end_earlier), icon = Icons.Outlined.Remove, onClick = { onNudge(TrimHandle.END, -NUDGE_MS) })
+        AppIconButton(contentDescription = stringResource(R.string.action_end_later), icon = Icons.Outlined.Add, onClick = { onNudge(TrimHandle.END, NUDGE_MS) })
     }
 }
 

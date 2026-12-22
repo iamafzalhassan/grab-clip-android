@@ -37,8 +37,10 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.grabclip.R
 import com.example.grabclip.domain.download.DownloadedVideo
+import com.example.grabclip.domain.link.VideoLink
 import com.example.grabclip.domain.link.VideoSource
-import com.example.grabclip.domain.trim.TrimSelection
+import com.example.grabclip.domain.trim.ClipEdit
+import com.example.grabclip.domain.trim.ClipSound
 import com.example.grabclip.domain.video.VideoError
 import com.example.grabclip.domain.video.VideoQuality
 import com.example.grabclip.platform.rememberClipboardReader
@@ -111,6 +113,7 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                 GrabFeedback.DownloadCancelled -> snackbarState.showBrief(resources.getString(R.string.feedback_download_cancelled))
                 is GrabFeedback.DownloadFailed -> snackbarState.showError(resources.getString(feedback.error.messageRes()))
                 GrabFeedback.LinkNotFound -> snackbarState.showError(resources.getString(R.string.feedback_link_not_found))
+                GrabFeedback.SharedLinkUnsupported -> snackbarState.showError(resources.getString(R.string.feedback_shared_link_unsupported))
                 GrabFeedback.ShareFailed -> snackbarState.showError(resources.getString(R.string.feedback_share_failed))
                 GrabFeedback.TrimCancelled -> snackbarState.showBrief(resources.getString(R.string.feedback_trim_cancelled))
                 is GrabFeedback.TrimFailed -> snackbarState.showError(resources.getString(if (feedback.error == VideoError.NO_SPACE) R.string.error_no_space else R.string.feedback_trim_failed))
@@ -140,10 +143,14 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                     Spacer(modifier = Modifier.height(AppSpacing.xl))
                     GrabContent(
                         onDurationKnown = { durationMs -> viewModel.onEvent(GrabEvent.DurationKnown(durationMs)) },
+                        onEdit = { edit -> viewModel.onEvent(GrabEvent.EditClip(edit)) },
                         onSelectQuality = { quality -> viewModel.onEvent(GrabEvent.SelectQuality(quality)) },
-                        onSelectTrim = { selection -> viewModel.onEvent(GrabEvent.SelectTrim(selection)) },
                         state = state,
                     )
+                    state.waiting?.let { waiting ->
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+                        WaitingLinkCard(isLoadable = state.phase != GrabPhase.DOWNLOADING && state.phase != GrabPhase.TRIMMING, onLoad = { viewModel.onEvent(GrabEvent.LoadWaiting) }, link = waiting)
+                    }
                     Spacer(modifier = Modifier.height(AppSpacing.fadingEdge))
                 }
                 ScrollFog(modifier = Modifier.align(Alignment.BottomCenter))
@@ -187,8 +194,8 @@ private fun GrabHeading(phase: GrabPhase, modifier: Modifier = Modifier) {
 
 @Composable
 private fun GrabContent(
+    onEdit: (ClipEdit) -> Unit,
     onDurationKnown: (Long) -> Unit,
-    onSelectTrim: (TrimSelection) -> Unit,
     onSelectQuality: (VideoQuality) -> Unit,
     state: GrabUiState,
     modifier: Modifier = Modifier,
@@ -225,12 +232,12 @@ private fun GrabContent(
                 }
             }
             GrabPhase.READY, GrabPhase.TRIMMING -> if (video != null) {
-                ClipEditor(isEnabled = state.phase == GrabPhase.READY, onDurationKnown = onDurationKnown, onSelectTrim = onSelectTrim, selection = state.selection, video = video)
+                ClipEditor(edit = state.edit, isEnabled = state.phase == GrabPhase.READY, onDurationKnown = onDurationKnown, onEdit = onEdit, video = video)
                 Spacer(modifier = Modifier.height(AppSpacing.lg))
-                VideoCard(durationSeconds = state.selection?.let { selection -> (selection.durationMs / MILLIS_PER_SECOND).toInt() } ?: details?.durationSeconds ?: 0, title = video.title, source = details?.link?.source)
+                VideoCard(durationSeconds = state.edit?.let { edit -> (edit.selection.durationMs / MILLIS_PER_SECOND).toInt() } ?: details?.durationSeconds ?: 0, title = video.title, source = details?.link?.source)
                 if (state.phase == GrabPhase.READY) {
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
-                    GlowStrip(text = readySummary(selection = state.selection, video = video))
+                    GlowStrip(text = readySummary(edit = state.edit, video = video))
                 }
             }
         }
@@ -240,12 +247,13 @@ private fun GrabContent(
 @Composable
 private fun ClipEditor(
     isEnabled: Boolean,
+    onEdit: (ClipEdit) -> Unit,
     onDurationKnown: (Long) -> Unit,
-    onSelectTrim: (TrimSelection) -> Unit,
+    edit: ClipEdit?,
     video: DownloadedVideo,
-    selection: TrimSelection?,
     modifier: Modifier = Modifier,
 ) {
+    val selection = edit?.selection
     val player = rememberClipPlayerState(selection = selection, uri = video.uri)
 
     LaunchedEffect(player, player.durationMs) {
@@ -256,13 +264,17 @@ private fun ClipEditor(
         if (isEnabled) player.recover() else player.pause()
     }
 
+    LaunchedEffect(player, edit?.sound) {
+        player.setMuted(edit?.sound == ClipSound.MUTE)
+    }
+
     AppTray(modifier = modifier) {
         AppCard {
             if (player.hasFailed) {
                 Text(modifier = Modifier.fillMaxWidth(), style = AppTextStyles.listSecondary, text = stringResource(R.string.player_failed))
             } else {
                 ClipPlayer(isAudioOnly = video.quality.isAudioOnly, isEnabled = isEnabled, state = player)
-                if (selection != null) {
+                if (edit != null && selection != null) {
                     Spacer(modifier = Modifier.height(AppSpacing.md))
                     TrimBar(
                         isEnabled = isEnabled,
@@ -272,14 +284,24 @@ private fun ClipEditor(
                                 TrimHandle.POSITION -> selection
                                 TrimHandle.START -> selection.withStart(target)
                             }
-                            onSelectTrim(changed)
+                            onEdit(edit.copy(selection = changed))
                             player.scrubTo(changed.clamp(target))
                         },
                         onDragEnd = player::finishScrub,
+                        onNudge = { handle, amount ->
+                            val changed = if (handle == TrimHandle.START) selection.withStart(selection.startMs + amount) else selection.withEnd(selection.endMs + amount)
+                            onEdit(edit.copy(selection = changed))
+                            player.scrubTo(if (handle == TrimHandle.START) changed.startMs else changed.endMs)
+                        },
                         position = { player.positionMs },
                         selection = selection,
                     )
                 }
+            }
+        }
+        if (edit != null && !video.quality.isAudioOnly) {
+            AppCard {
+                ClipChoices(edit = edit, isEnabled = isEnabled, onEdit = onEdit)
             }
         }
     }
@@ -299,6 +321,24 @@ private fun VideoCard(durationSeconds: Int, title: String, source: VideoSource?,
             if (durationSeconds > 0) {
                 Spacer(modifier = Modifier.height(AppSpacing.xs))
                 Text(maxLines = 1, style = AppTextStyles.listMeta, text = DurationFormat.format(durationSeconds))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaitingLinkCard(isLoadable: Boolean, onLoad: () -> Unit, link: VideoLink, modifier: Modifier = Modifier) {
+    AppTray(modifier = modifier) {
+        AppCard {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(maxLines = 1, overflow = TextOverflow.Ellipsis, style = AppTextStyles.listPrimary, text = stringResource(R.string.waiting_title))
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+                    Text(maxLines = 1, overflow = TextOverflow.Ellipsis, style = AppTextStyles.listSecondary, text = link.url)
+                }
+                if (isLoadable) {
+                    SecondaryButton(label = stringResource(R.string.action_load_now), onClick = onLoad)
+                }
             }
         }
     }
@@ -359,10 +399,11 @@ private fun downloadSummary(quality: VideoQuality): String {
 }
 
 @Composable
-private fun readySummary(video: DownloadedVideo, selection: TrimSelection?): String {
-    if (selection != null && selection.isTrimmed) {
+private fun readySummary(edit: ClipEdit?, video: DownloadedVideo): String {
+    if (edit != null && edit.isChanged) {
+        val selection = edit.selection
         val seconds = (selection.endMs / MILLIS_PER_SECOND - selection.startMs / MILLIS_PER_SECOND).toInt()
-        return stringResource(R.string.ready_summary_trimmed, qualityLabel(video.quality), DurationFormat.format(seconds))
+        return stringResource(R.string.ready_summary_trimmed, qualityLabel(edit.qualityOf(video.quality)), DurationFormat.format(seconds))
     }
     val size = SizeFormat.format(bytes = video.sizeBytes, units = rememberSizeUnits())
     return if (size.isEmpty()) stringResource(R.string.ready_summary_unsized, qualityLabel(video.quality)) else stringResource(R.string.ready_summary, qualityLabel(video.quality), size)
@@ -372,7 +413,10 @@ private fun readySummary(video: DownloadedVideo, selection: TrimSelection?): Str
 private fun sourceLabel(source: VideoSource): String = when (source) {
     VideoSource.FACEBOOK -> stringResource(R.string.source_facebook)
     VideoSource.INSTAGRAM -> stringResource(R.string.source_instagram)
+    VideoSource.PINTEREST -> stringResource(R.string.source_pinterest)
+    VideoSource.REDDIT -> stringResource(R.string.source_reddit)
     VideoSource.TIKTOK -> stringResource(R.string.source_tiktok)
+    VideoSource.X -> stringResource(R.string.source_x)
     VideoSource.YOUTUBE -> stringResource(R.string.source_youtube)
 }
 

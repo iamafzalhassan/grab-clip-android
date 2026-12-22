@@ -5,12 +5,18 @@ import java.net.URISyntaxException
 
 object VideoLinkParser {
     private val facebookMarkers: List<String> = listOf("/reel/", "/videos/", "/share/v/", "/share/r/", "/watch/")
-    private val hostPrefixes: List<String> = listOf("www.", "m.", "mobile.", "web.", "music.")
+    private val hostPrefixes: List<String> = listOf("www.", "m.", "mobile.", "web.", "music.", "old.", "new.")
     private val instagramMarkers: List<String> = listOf("/reel/", "/reels/", "/p/", "/tv/", "/share/")
+    private val pinterestMarkers: List<String> = listOf("/pin/")
+    private val redditMarkers: List<String> = listOf("/comments/", "/s/")
+    private val redditShortHosts: List<String> = listOf("redd.it", "v.redd.it")
     private val tikTokMarkers: List<String> = listOf("/video/", "/t/", "/v/", "/embed/")
     private val tikTokShortHosts: List<String> = listOf("vm.tiktok.com", "vt.tiktok.com")
+    private val xHosts: List<String> = listOf("twitter.com", "x.com")
+    private val xMarkers: List<String> = listOf("/status/")
     private val youTubeMarkers: List<String> = listOf("/shorts/", "/live/", "/embed/")
 
+    private val pinterestHost: Regex = Regex("""([a-z]{2}\.)?pinterest\.(com|[a-z]{2}|(co|com)\.[a-z]{2})""")
     private val urlPattern: Regex = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
     fun parse(text: String?): VideoLink? = text?.let { content -> urlPattern.findAll(content).firstNotNullOfOrNull { match -> toLink(match.value.trimEnd('.', ',', ';', ')', '!')) } }
@@ -32,6 +38,11 @@ object VideoLinkParser {
             host == "facebook.com" && isFacebookVideo(path = path, query = query) -> VideoSource.FACEBOOK
             host == "tiktok.com" && hasMarker(markers = tikTokMarkers, path = path) -> VideoSource.TIKTOK
             host in tikTokShortHosts && path.length > 1 -> VideoSource.TIKTOK
+            host == "pin.it" && path.length > 1 -> VideoSource.PINTEREST
+            pinterestHost.matches(host) && hasMarker(markers = pinterestMarkers, path = path) -> VideoSource.PINTEREST
+            host == "reddit.com" && hasMarker(markers = redditMarkers, path = path) -> VideoSource.REDDIT
+            host in redditShortHosts && path.length > 1 -> VideoSource.REDDIT
+            host in xHosts && hasMarker(markers = xMarkers, path = path) -> VideoSource.X
             else -> return null
         }
         return VideoLink(url = url, source = source)

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.grabclip.common.STATE_STOP_TIMEOUT_MILLIS
 import com.example.grabclip.data.local.SettingsPreferences
+import com.example.grabclip.data.local.SharedLinkInbox
 import com.example.grabclip.data.remote.ExtractionException
 import com.example.grabclip.data.repository.VideoRepository
 import com.example.grabclip.domain.download.DownloadState
@@ -11,6 +12,7 @@ import com.example.grabclip.domain.download.DownloadedVideo
 import com.example.grabclip.domain.download.ShareOutcome
 import com.example.grabclip.domain.link.VideoLink
 import com.example.grabclip.domain.link.VideoLinkParser
+import com.example.grabclip.domain.trim.ClipEdit
 import com.example.grabclip.domain.trim.TrimSelection
 import com.example.grabclip.domain.trim.TrimState
 import com.example.grabclip.domain.video.QualityCatalog
@@ -28,20 +30,22 @@ import kotlinx.coroutines.launch
 
 private data class GrabLocalState(
     val isFetching: Boolean = false,
+    val edit: ClipEdit? = null,
     val shareRequest: DownloadedVideo? = null,
     val feedback: GrabFeedback? = null,
-    val selection: TrimSelection? = null,
     val details: VideoDetails? = null,
     val error: VideoError? = null,
     val link: VideoLink? = null,
+    val waiting: VideoLink? = null,
     val selected: VideoQuality? = null,
 )
 
-class GrabViewModel(private val settings: SettingsPreferences, private val repository: VideoRepository) : ViewModel() {
+class GrabViewModel(private val settings: SettingsPreferences, private val inbox: SharedLinkInbox, private val repository: VideoRepository) : ViewModel() {
     private val local: MutableStateFlow<GrabLocalState> = MutableStateFlow(GrabLocalState())
 
     val state: StateFlow<GrabUiState> = combine(local, repository.download, repository.trim) { current, download, trim -> toUiState(current = current, download = download, trim = trim) }.stateIn(initialValue = GrabUiState(), scope = viewModelScope, started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MILLIS))
 
+    private var isClipboardOutdated: Boolean = false
     private var wasDownloading: Boolean = false
     private var wasTrimming: Boolean = false
 
@@ -52,7 +56,10 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
     init {
         viewModelScope.launch { repository.download.collect { download -> onDownloadChanged(download) } }
         viewModelScope.launch { repository.trim.collect { trim -> onTrimChanged(trim) } }
+        viewModelScope.launch { inbox.text.collect { text -> if (text != null) onLinkShared(text) } }
     }
+
+    private val isBusy: Boolean get() = repository.download.value is DownloadState.Running || repository.trim.value is TrimState.Running || local.value.shareRequest != null
 
     fun onEvent(event: GrabEvent) {
         when (event) {
@@ -63,10 +70,11 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
             GrabEvent.DismissFeedback -> local.update { current -> current.copy(feedback = null) }
             GrabEvent.Download -> startDownload()
             is GrabEvent.DurationKnown -> onDurationKnown(event.durationMs)
+            is GrabEvent.EditClip -> local.update { current -> current.copy(edit = event.edit) }
+            GrabEvent.LoadWaiting -> loadWaiting()
             GrabEvent.Retry -> retry()
             GrabEvent.Returned -> completeShare()
             is GrabEvent.SelectQuality -> local.update { current -> current.copy(selected = event.quality) }
-            is GrabEvent.SelectTrim -> local.update { current -> current.copy(selection = event.selection) }
             GrabEvent.Share -> share()
             GrabEvent.ShareFailed -> local.update { current -> current.copy(shareRequest = null, feedback = GrabFeedback.ShareFailed) }
             GrabEvent.ShareOpened -> local.update { current -> current.copy(shareRequest = null) }
@@ -75,6 +83,7 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
 
     private fun toUiState(download: DownloadState, current: GrabLocalState, trim: TrimState): GrabUiState = GrabUiState(
         progress = (download as? DownloadState.Running)?.fraction ?: (trim as? TrimState.Running)?.fraction ?: 0f,
+        edit = current.edit,
         shareRequest = current.shareRequest,
         video = (download as? DownloadState.Completed)?.video,
         feedback = current.feedback,
@@ -87,10 +96,10 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
             current.details != null -> GrabPhase.CHOOSING
             else -> GrabPhase.EMPTY
         },
-        selection = current.selection,
         details = current.details,
         error = current.error,
         link = current.link,
+        waiting = current.waiting,
         selected = current.selected,
     )
 
@@ -100,7 +109,7 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
         val location = (download as? DownloadState.Completed)?.video?.location
         if (location != videoLocation) {
             videoLocation = location
-            local.update { current -> current.copy(selection = null) }
+            local.update { current -> current.copy(edit = null) }
         }
         when {
             download is DownloadState.Failed -> {
@@ -128,6 +137,18 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
         }
     }
 
+    private fun onLinkShared(text: String) {
+        inbox.clear()
+        isClipboardOutdated = true
+        val current = local.value
+        val link = VideoLinkParser.parse(text)
+        when {
+            link == null -> local.update { latest -> latest.copy(feedback = GrabFeedback.SharedLinkUnsupported) }
+            link.url == current.link?.url && (current.isFetching || current.details != null) -> Unit
+            else -> open(link)
+        }
+    }
+
     private fun cancelDownload() {
         if (repository.download.value !is DownloadState.Running) return
         repository.cancelDownload()
@@ -141,19 +162,28 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
     }
 
     private fun onClipboardRead(isManual: Boolean, text: String?) {
+        if (!isManual && isClipboardOutdated) {
+            isClipboardOutdated = false
+            return
+        }
         val link = VideoLinkParser.parse(text)
         when {
-            repository.download.value is DownloadState.Running || repository.trim.value is TrimState.Running || local.value.shareRequest != null -> Unit
             link == null -> if (isManual) local.update { current -> current.copy(feedback = GrabFeedback.LinkNotFound) }
             !isManual && link.url == local.value.link?.url -> Unit
-            else -> fetch(link)
+            else -> open(link)
         }
+    }
+
+    private fun open(link: VideoLink) {
+        if (isBusy) local.update { current -> current.copy(waiting = link) } else fetch(link)
     }
 
     private fun discardVideo() {
         viewModelScope.launch {
+            val waiting = local.value.waiting
             repository.discard()
             local.update { current -> GrabLocalState(link = current.link) }
+            waiting?.let(::fetch)
         }
     }
 
@@ -165,7 +195,12 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
     }
 
     private fun onDurationKnown(durationMs: Long) {
-        local.update { current -> if (current.selection?.durationMs == durationMs) current else current.copy(selection = TrimSelection.whole(durationMs)) }
+        local.update { current -> if (current.edit?.selection?.durationMs == durationMs) current else current.copy(edit = ClipEdit.untouched(TrimSelection.whole(durationMs))) }
+    }
+
+    private fun loadWaiting() {
+        val link = local.value.waiting ?: return
+        if (!isBusy) fetch(link)
     }
 
     private fun retry() {
@@ -177,7 +212,7 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
             repository.release()
-            local.update { current -> GrabLocalState(isFetching = true, feedback = current.feedback, link = link) }
+            local.update { current -> GrabLocalState(isFetching = true, feedback = current.feedback, link = link, waiting = current.waiting?.takeIf { waiting -> waiting.url != link.url }) }
             try {
                 val details = repository.fetchDetails(link)
                 local.update { current -> current.copy(isFetching = false, details = details, selected = QualityCatalog.preselect(preference = settings.preferredQuality(), qualities = details.qualities)) }
@@ -191,22 +226,32 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
         viewModelScope.launch {
             when (repository.completeShare()) {
                 ShareOutcome.CLIP_KEPT -> local.update { current -> current.copy(feedback = GrabFeedback.ClipKept) }
-                ShareOutcome.DELETED -> local.update { current -> GrabLocalState(feedback = GrabFeedback.VideoDeleted, link = current.link) }
+                ShareOutcome.DELETED -> onVideoDeleted()
                 ShareOutcome.NONE -> Unit
             }
         }
     }
 
+    private fun onVideoDeleted() {
+        if (fetchJob?.isActive == true) {
+            local.update { current -> current.copy(feedback = GrabFeedback.VideoDeleted) }
+            return
+        }
+        val waiting = local.value.waiting
+        local.update { current -> GrabLocalState(feedback = GrabFeedback.VideoDeleted, link = current.link) }
+        waiting?.let(::fetch)
+    }
+
     private fun share() {
         val video = (repository.download.value as? DownloadState.Completed)?.video ?: return
-        val selection = local.value.selection
+        val edit = local.value.edit
         val ready = repository.trim.value as? TrimState.Ready
         when {
-            selection == null || !selection.isTrimmed -> requestShare(video)
-            ready != null && ready.selection == selection -> requestShare(ready.clip)
+            edit == null || !edit.isChanged -> requestShare(video)
+            ready != null && ready.edit == edit -> requestShare(ready.clip)
             else -> {
                 wasTrimming = true
-                repository.startTrim(selection)
+                repository.startTrim(edit)
             }
         }
     }

@@ -25,7 +25,7 @@ fun App(graph: AppGraph) {
         GrabScreen(
             onOpenSettings = { isSettingsOpen = true },
             onShare = { video -> sharer.share(mimeType = video.mimeType, title = video.title, uri = video.uri) },
-            viewModel = viewModel { GrabViewModel(repository = graph.videoRepository, settings = graph.settings) },
+            viewModel = viewModel { GrabViewModel(inbox = graph.sharedLinks, repository = graph.videoRepository, settings = graph.settings) },
         )
         if (isSettingsOpen) {
             SettingsSheet(onDismiss = { isSettingsOpen = false }, viewModel = viewModel { SettingsViewModel(extractor = graph.videoExtractor, settings = graph.settings) })

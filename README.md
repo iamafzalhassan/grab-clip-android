@@ -5,21 +5,24 @@
 ![yt-dlp](https://img.shields.io/badge/engine-yt--dlp_%2B_FFmpeg-FF0000)
 ![Platform](https://img.shields.io/badge/platform-Android_8.0%2B_(arm64)-3DDC84?logo=android&logoColor=white)
 
-A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Copy a YouTube, Instagram, Facebook or TikTok link, open GrabClip, and it picks the link up on its own: the title, duration and available qualities appear, one tap downloads the one you want, you can play it and trim it, and the file goes straight to the Android share sheet.
+A native Android app, built with Kotlin and Jetpack Compose, that turns a copied video link into a file ready to share. Share a YouTube, Instagram, Facebook, TikTok, X, Reddit or Pinterest link to GrabClip, or copy it and open the app: the title, duration and available qualities appear, one tap downloads the one you want, you can play it and trim it, and the file goes straight to the Android share sheet.
 
 There is no text field, no account, no sign-in and no history. GrabClip handles public videos only and keeps one video at a time. It's a personal project: it's sideloaded and never published.
 
 ## Features
 
 - **Reads the clipboard on its own**: open the app with a link copied and it is detected at once. A link that was already handled is never fetched twice, and the clipboard is only read when it has changed, so Android's "pasted" toast doesn't appear on every visit. **Paste Link** reads it on demand.
-- **Four sites, one flow**: YouTube videos, Shorts, live and Music links; Instagram reels and posts; Facebook watch, reel, share and `fb.watch` links; TikTok video links and `vm.tiktok.com` and `vt.tiktok.com` short links. A link is found even inside surrounding text, and pages that aren't videos are rejected.
+- **Share into it**: pick GrabClip in another app's share sheet, with no copying. A link that arrives during a download waits for its turn.
+- **Seven sites, one flow**: YouTube videos, Shorts, live and Music links; Instagram reels and posts; Facebook watch, reel, share and `fb.watch` links; TikTok video links and `vm.tiktok.com` and `vt.tiktok.com` short links; X and Twitter posts; Reddit posts; Pinterest pins. A link is found even inside surrounding text, and pages that aren't videos are rejected.
 - **Every resolution on offer**, highest first, then **Audio only**. Streams of the same resolution are one choice, and a vertical video is named by its short side, so 1080 × 1920 is "1080p".
 - **Preferred quality**: choose 2160, 1440, 1080, 720, 480, 360 or Audio in Settings, and the closest match at or below it is selected for you.
 - **Size estimates** next to every quality, and no number at all when the size is unknown, rather than a guess.
 - **Files that play everywhere**: always MP4 with H.264 video and AAC audio, chosen over higher-bitrate VP9 or AV1 because the point of the file is to be shared.
 - **Downloads that survive leaving the app**: a foreground service keeps the download alive in the background, with the percentage in a notification. A download can be cancelled at any time, and nothing is left behind.
 - **Saved to Downloads**, in `Download/GrabClip`, with a clean file name taken from the video's title.
-- **Play and trim before sharing**: drag two handles to pick the part you want, replay it, then share. Only the final cut is kept, never the full video as well.
+- **Play and trim before sharing**: drag two handles to pick the part you want, fine-tune each end by a tenth of a second, replay it, then share. Only the final cut is kept, never the full video as well.
+- **Sound and size**: remove the sound, keep only the sound, or make a smaller file of up to 480p.
+- **Ready notification** when a download or clip finishes while the app is off screen.
 - **Delete After Sharing**, on by default: once a video has been shared, it is removed from Downloads when you come back to the app. With the setting off, the video or clip you shared stays.
 - **A downloader that keeps up**: yt-dlp updates itself once a day at launch, and on demand from Settings, because an old yt-dlp is the usual reason a site stops working.
 - **Plain-language errors** for no connection, no storage space, a removed video, a video that needs a sign-in, and a link that isn't a video.
@@ -72,12 +75,13 @@ Colours, spacing and typography are tokens in `ui/theme`, with SF Pro Display fo
 
 ```
 app/src/main/java/com/example/grabclip/
-    MainActivity.kt, GrabClipApplication.kt
+    MainActivity.kt, ShareLinkActivity.kt, GrabClipApplication.kt
     app/                    App, AppGraph, DownloadService, ShareResultReceiver
     domain/link/            VideoLink, VideoSource, VideoLinkParser
     domain/video/           VideoModels, QualityCatalog, FileNames
     domain/download/        DownloadState
-    data/local/             SettingsPreferences
+    domain/trim/            TrimSelection, TrimState, ClipEdit, SmallerFile
+    data/local/             SettingsPreferences, SharedLinkInbox
     data/remote/            VideoExtractor, FormatSelector, DownloadProgress, ExtractorErrors
     data/repository/        VideoRepository
     data/storage/           VideoFiles
@@ -104,13 +108,15 @@ tools/mark.js               Generates the launcher and splash vector mark
 
 JUnit 4 tests live in `app/src/test/java`, mirroring the package of the code they cover:
 
-- **`domain/link/VideoLinkParserTest`**: YouTube, Instagram, Facebook and TikTok video links are recognised in every form, a link is found inside surrounding text, the first supported link wins, and channels, profiles, pages and other sites are rejected.
+- **`domain/link/VideoLinkParserTest`**: video links from all seven sites are recognised in every form, a link is found inside surrounding text, the first supported link wins, and channels, profiles, pages and other sites are rejected.
 - **`domain/video/QualityCatalogTest`**: every resolution is offered once and highest first, sizes come from the H.264 stream plus audio, a vertical video is named by its short side, unknown sizes stay unknown, and the preferred quality picks the highest at or below the preference.
 - **`domain/video/FileNamesTest`**: characters a file name cannot hold are removed, letters from other scripts are kept, long titles are shortened, and an empty result falls back to `video`.
 - **`data/remote/FormatSelectorTest`**: a known height caps every alternative, an unknown height asks for the best, and Audio only prefers M4A.
 - **`data/remote/DownloadProgressTest`**: the first stream fills nine tenths, a second stream fills the last tenth, and progress never moves backwards.
 - **`data/remote/ExtractorErrorsTest`**: yt-dlp's messages are classified as offline, no space, unavailable, sign-in required or unsupported, and anything else falls back to a general failure.
-- **`ui/format/DurationFormatTest`**: lengths read as `12:48` or `1:02:03`, and a negative length reads as `0:00`.
+- **`domain/trim/ClipEditTest`**: which choices count as a change, and the quality each one produces.
+- **`domain/trim/SmallerFileTest`**: the smaller file's bitrate is half the source, within its limits.
+- **`ui/format/DurationFormatTest`**: lengths read as `12:48` or `1:02:03`, trim times add tenths, and a negative length reads as `0:00`.
 - **`ui/format/SizeFormatTest`**: sizes read in whole megabytes, gigabytes with one decimal, and never zero kilobytes, and an unknown size is left blank.
 
 Run them with `./gradlew :app:testDebugUnitTest`.

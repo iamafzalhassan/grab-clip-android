@@ -2,6 +2,7 @@ package com.example.grabclip.app
 
 import android.content.Context
 import com.example.grabclip.data.local.SettingsPreferences
+import com.example.grabclip.data.local.SharedLinkInbox
 import com.example.grabclip.data.media.VideoTrimmer
 import com.example.grabclip.data.remote.EngineReleases
 import com.example.grabclip.data.remote.VideoExtractor
@@ -15,6 +16,8 @@ class AppGraph(context: Context) {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val settings: SettingsPreferences = SettingsPreferences(context.applicationContext)
+
+    val sharedLinks: SharedLinkInbox = SharedLinkInbox()
 
     val videoExtractor: VideoExtractor = VideoExtractor(context = context.applicationContext, now = System::currentTimeMillis, releases = EngineReleases(), settings = settings)
 
