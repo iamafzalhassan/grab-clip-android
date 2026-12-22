@@ -2,7 +2,10 @@ package com.example.grabclip.data.remote
 
 import com.example.grabclip.domain.video.VideoError
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class ExtractorErrorsTest {
     @Test
@@ -36,5 +39,15 @@ class ExtractorErrorsTest {
     fun classifyRecognisesAVideoThatNeedsAnAccount() {
         assertEquals(VideoError.LOGIN_REQUIRED, ExtractorErrors.classify("ERROR: [Instagram] abc: Requested content is not available, rate-limit reached or login required"))
         assertEquals(VideoError.LOGIN_REQUIRED, ExtractorErrors.classify("ERROR: [youtube] abc: Sign in to confirm your age"))
+    }
+
+    @Test
+    fun isOutOfSpaceLooksThroughEveryCause() {
+        val full = IOException("write failed: ENOSPC (No space left on device)")
+
+        assertTrue(ExtractorErrors.isOutOfSpace(full))
+        assertTrue(ExtractorErrors.isOutOfSpace(IOException("muxer error", IllegalStateException(full))))
+        assertFalse(ExtractorErrors.isOutOfSpace(IOException("permission denied")))
+        assertFalse(ExtractorErrors.isOutOfSpace(IOException()))
     }
 }

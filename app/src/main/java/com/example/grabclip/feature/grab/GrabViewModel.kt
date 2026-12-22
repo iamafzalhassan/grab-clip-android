@@ -114,9 +114,9 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
     private fun onTrimChanged(trim: TrimState) {
         val hasJustFinished = wasTrimming
         when (trim) {
-            TrimState.Failed -> {
+            is TrimState.Failed -> {
                 wasTrimming = false
-                local.update { current -> current.copy(feedback = GrabFeedback.TrimFailed) }
+                local.update { current -> current.copy(feedback = GrabFeedback.TrimFailed(trim.error)) }
                 repository.acknowledgeTrimFailure()
             }
             TrimState.Idle -> wasTrimming = false
@@ -129,11 +129,13 @@ class GrabViewModel(private val settings: SettingsPreferences, private val repos
     }
 
     private fun cancelDownload() {
+        if (repository.download.value !is DownloadState.Running) return
         repository.cancelDownload()
         local.update { current -> current.copy(feedback = GrabFeedback.DownloadCancelled) }
     }
 
     private fun cancelTrim() {
+        if (repository.trim.value !is TrimState.Running) return
         repository.cancelTrim()
         local.update { current -> current.copy(feedback = GrabFeedback.TrimCancelled) }
     }

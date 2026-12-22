@@ -15,7 +15,10 @@ import com.example.grabclip.domain.video.FileNames
 import com.example.grabclip.domain.video.VideoQuality
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
+
+private const val COPY_BUFFER_BYTES: Int = 65_536
 
 private const val AUTHORITY_SUFFIX: String = ".files"
 private const val CONTENT_PREFIX: String = "content:"
@@ -46,7 +49,7 @@ class VideoFiles(private val context: Context) {
         }
     }
 
-    fun finish(isKept: Boolean, title: String, directory: File, quality: VideoQuality): DownloadedVideo {
+    fun finish(isKept: Boolean, title: String, ensureActive: () -> Unit, directory: File, quality: VideoQuality): DownloadedVideo {
         val output = directory.listFiles().orEmpty().filter { file -> file.isFile && file.extension.lowercase() !in partialExtensions }.maxByOrNull(File::length) ?: throw IOException("the download left no file")
         val named = File(directory, FileNames.forTitle(extension = output.extension, title = title))
         val file = if (output.renameTo(named)) named else output
@@ -56,9 +59,9 @@ class VideoFiles(private val context: Context) {
         val uri: Uri
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             path = ""
-            uri = insertIntoDownloads(mimeType = mimeType, file = file)
+            uri = insertIntoDownloads(mimeType = mimeType, ensureActive = ensureActive, file = file)
         } else {
-            val copy = copyToAppDownloads(file)
+            val copy = copyToAppDownloads(ensureActive = ensureActive, file = file)
             path = copy.absolutePath
             uri = FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, copy)
         }
@@ -77,7 +80,7 @@ class VideoFiles(private val context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun insertIntoDownloads(mimeType: String, file: File): Uri {
+    private fun insertIntoDownloads(mimeType: String, ensureActive: () -> Unit, file: File): Uri {
         val resolver = context.contentResolver
         val pending = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
@@ -88,8 +91,11 @@ class VideoFiles(private val context: Context) {
         val uri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), pending) ?: throw IOException("the Downloads folder refused the file")
         try {
             val output = resolver.openOutputStream(uri) ?: throw IOException("the Downloads entry could not be opened")
-            output.use { target -> file.inputStream().use { source -> source.copyTo(target) } }
+            copy(ensureActive = ensureActive, source = file, target = output)
         } catch (exception: IOException) {
+            resolver.delete(uri, null, null)
+            throw exception
+        } catch (exception: RuntimeException) {
             resolver.delete(uri, null, null)
             throw exception
         }
@@ -97,9 +103,31 @@ class VideoFiles(private val context: Context) {
         return uri
     }
 
-    private fun copyToAppDownloads(file: File): File {
+    private fun copyToAppDownloads(ensureActive: () -> Unit, file: File): File {
         val folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IOException("shared storage is not available")
-        return file.copyTo(target = unusedFile(folder = folder, source = file))
+        val target = unusedFile(folder = folder, source = file)
+        try {
+            copy(ensureActive = ensureActive, source = file, target = target.outputStream())
+        } catch (exception: IOException) {
+            target.delete()
+            throw exception
+        } catch (exception: RuntimeException) {
+            target.delete()
+            throw exception
+        }
+        return target
+    }
+
+    private fun copy(ensureActive: () -> Unit, source: File, target: OutputStream) = target.use { output ->
+        source.inputStream().use { input ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            var count = input.read(buffer)
+            while (count >= 0) {
+                ensureActive()
+                output.write(buffer, 0, count)
+                count = input.read(buffer)
+            }
+        }
     }
 
     private fun unusedFile(folder: File, source: File): File {

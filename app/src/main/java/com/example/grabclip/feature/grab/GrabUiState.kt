@@ -53,7 +53,7 @@ sealed interface GrabFeedback {
 
     data object TrimCancelled : GrabFeedback
 
-    data object TrimFailed : GrabFeedback
+    data class TrimFailed(val error: VideoError) : GrabFeedback
 
     data object VideoDeleted : GrabFeedback
 

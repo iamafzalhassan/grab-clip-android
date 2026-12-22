@@ -3,6 +3,7 @@ package com.example.grabclip.app
 import android.content.Context
 import com.example.grabclip.data.local.SettingsPreferences
 import com.example.grabclip.data.media.VideoTrimmer
+import com.example.grabclip.data.remote.EngineReleases
 import com.example.grabclip.data.remote.VideoExtractor
 import com.example.grabclip.data.repository.VideoRepository
 import com.example.grabclip.data.storage.VideoFiles
@@ -15,7 +16,7 @@ class AppGraph(context: Context) {
 
     val settings: SettingsPreferences = SettingsPreferences(context.applicationContext)
 
-    val videoExtractor: VideoExtractor = VideoExtractor(context = context.applicationContext, now = System::currentTimeMillis, settings = settings)
+    val videoExtractor: VideoExtractor = VideoExtractor(context = context.applicationContext, now = System::currentTimeMillis, releases = EngineReleases(), settings = settings)
 
     private val videoFiles: VideoFiles = VideoFiles(context.applicationContext)
 

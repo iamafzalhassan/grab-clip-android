@@ -3,6 +3,7 @@ package com.example.grabclip.data.repository
 import com.example.grabclip.data.local.SettingsPreferences
 import com.example.grabclip.data.media.VideoTrimmer
 import com.example.grabclip.data.remote.ExtractionException
+import com.example.grabclip.data.remote.ExtractorErrors
 import com.example.grabclip.data.remote.VideoExtractor
 import com.example.grabclip.data.storage.VideoFiles
 import com.example.grabclip.domain.download.DownloadState
@@ -172,19 +173,25 @@ class VideoRepository(
     }
 
     private suspend fun runDownload(details: VideoDetails, quality: VideoQuality) {
+        val context = currentCoroutineContext()
+        var finished: DownloadedVideo? = null
         try {
             val directory = files.newJobDirectory()
             extractor.download(directory = directory, onProgress = ::onProgress, quality = quality, url = details.link.url)
-            state.value = DownloadState.Completed(files.finish(directory = directory, isKept = !settings.deleteAfterSharing(), quality = quality, title = details.title))
+            val video = files.finish(directory = directory, ensureActive = context::ensureActive, isKept = !settings.deleteAfterSharing(), quality = quality, title = details.title)
+            finished = video
+            context.ensureActive()
+            state.value = DownloadState.Completed(video)
         } catch (exception: CancellationException) {
+            finished?.let { video -> files.deleteShared(video.location) }
             fail(DownloadState.Idle)
             throw exception
         } catch (exception: ExtractionException) {
             fail(DownloadState.Failed(exception.error))
         } catch (exception: IOException) {
-            fail(DownloadState.Failed(VideoError.FAILED))
+            fail(DownloadState.Failed(errorOf(exception)))
         } catch (exception: RuntimeException) {
-            fail(DownloadState.Failed(VideoError.FAILED))
+            fail(DownloadState.Failed(errorOf(exception)))
         }
     }
 
@@ -195,7 +202,10 @@ class VideoRepository(
         state.value = next
     }
 
+    private fun errorOf(failure: Exception): VideoError = if (ExtractorErrors.isOutOfSpace(failure)) VideoError.NO_SPACE else VideoError.FAILED
+
     private suspend fun runTrim(previous: DownloadedVideo?, video: DownloadedVideo, selection: TrimSelection) {
+        val context = currentCoroutineContext()
         var finished: DownloadedVideo? = null
         try {
             previous?.let { unshared -> files.deleteShared(unshared.location) }
@@ -203,18 +213,18 @@ class VideoRepository(
             val directory = files.newJobDirectory()
             val isAudioOnly = video.quality.isAudioOnly
             trimmer.trim(isAudioOnly = isAudioOnly, onProgress = ::onTrimProgress, output = File(directory, if (isAudioOnly) AUDIO_CLIP_NAME else VIDEO_CLIP_NAME), selection = selection, uri = video.uri)
-            val clip = files.finish(directory = directory, isKept = video.isKept, quality = video.quality, title = video.title)
+            val clip = files.finish(directory = directory, ensureActive = context::ensureActive, isKept = video.isKept, quality = video.quality, title = video.title)
             finished = clip
             settings.setPendingDeletes(setOf(clip.location))
-            currentCoroutineContext().ensureActive()
+            context.ensureActive()
             trimState.value = TrimState.Ready(clip = clip, selection = selection)
         } catch (exception: CancellationException) {
             failTrim(finished = finished, next = TrimState.Idle)
             throw exception
         } catch (exception: IOException) {
-            failTrim(finished = finished, next = TrimState.Failed)
+            failTrim(finished = finished, next = TrimState.Failed(errorOf(exception)))
         } catch (exception: RuntimeException) {
-            failTrim(finished = finished, next = TrimState.Failed)
+            failTrim(finished = finished, next = TrimState.Failed(errorOf(exception)))
         }
     }
 

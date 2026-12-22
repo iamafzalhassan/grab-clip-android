@@ -20,7 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -133,8 +133,8 @@ private fun DrawScope.drawTrimBar(positionMs: Long, brush: Brush, selection: Tri
     val top = (size.height - track) / 2f
 
     drawRoundRect(color = AppColors.surfaceSunken, cornerRadius = CornerRadius(track / 2f), size = Size(height = track, width = size.width), topLeft = Offset(x = 0f, y = top))
-    translate(left = start, top = top) {
-        drawRect(brush = brush, size = Size(height = track, width = end - start))
+    inset(bottom = top, left = start, right = size.width - end, top = top) {
+        drawRect(brush = brush)
     }
     if (selection.isTrimmable) {
         drawHandle(left = start - handle)

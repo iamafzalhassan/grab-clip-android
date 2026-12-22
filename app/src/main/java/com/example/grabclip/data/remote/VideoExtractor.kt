@@ -34,7 +34,7 @@ private const val VIDEO_FORMAT: String = "mp4"
 
 enum class EngineUpdate { CURRENT, UPDATED }
 
-class VideoExtractor(private val now: () -> Long, private val context: Context, private val settings: SettingsPreferences) {
+class VideoExtractor(private val now: () -> Long, private val context: Context, private val releases: EngineReleases, private val settings: SettingsPreferences) {
     private val engine: Mutex = Mutex()
 
     private var isInitialised: Boolean = false
@@ -73,21 +73,27 @@ class VideoExtractor(private val now: () -> Long, private val context: Context, 
         )
     }
 
-    suspend fun prepare(): Boolean = engine.withLock {
-        try {
-            initialise()
-            if (now() - settings.engineUpdatedAt() > ENGINE_REFRESH_MILLIS) {
-                refresh()
-            }
-            true
-        } catch (exception: ExtractionException) {
-            false
+    suspend fun prepare(): Boolean = try {
+        engine.withLock { initialise() }
+        if (now() - settings.engineUpdatedAt() > ENGINE_REFRESH_MILLIS) {
+            update()
         }
+        true
+    } catch (exception: ExtractionException) {
+        false
     }
 
-    suspend fun update(): EngineUpdate = engine.withLock {
-        initialise()
-        refresh()
+    suspend fun update(): EngineUpdate {
+        val latest = engineCall { releases.latestTag() }
+        return engine.withLock {
+            initialise()
+            if (latest == YoutubeDL.version(context)) {
+                settings.setEngineUpdatedAt(now())
+                EngineUpdate.CURRENT
+            } else {
+                refresh()
+            }
+        }
     }
 
     fun version(): String = YoutubeDL.versionName(context).orEmpty()

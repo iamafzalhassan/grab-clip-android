@@ -104,7 +104,7 @@ app/src/main/java/com/example/grabclip/
     data/
         local/                   SettingsPreferences
         media/                   VideoTrimmer
-        remote/                  VideoExtractor, FormatSelector, DownloadProgress, ExtractorErrors, ExtractionException
+        remote/                  VideoExtractor, EngineReleases, FormatSelector, DownloadProgress, ExtractorErrors, ExtractionException
         repository/              VideoRepository
         storage/                 VideoFiles
     platform/                    ClipboardReader, VideoSharer, NotificationPermission
@@ -236,6 +236,9 @@ reason.
   the playhead back on the start handle, so play always begins where it shows. The player is an exception to "no
   images, ever"; the trim bar is a plain drawn track, never a filmstrip. It
   never starts by itself. The shortest clip is one second.
+- **The player gives its decoder back when the app leaves the screen** and prepares
+  again on return, because Android may hand the decoder to another app, which
+  would otherwise leave the player failed. It also retries once a trim ends.
 - **Only the final cut is saved**, at the developer's request, never the full
   video and a clip together. Trimming writes a separate clip, which is recorded
   as pending deletion until it is shared. When a clip is shared and Delete After
@@ -256,7 +259,8 @@ reason.
   see: it stays in Downloads until they press Delete, even when a new link
   replaces it on screen.
 - **`cacheDir/downloads` holds work in progress only** and is emptied at launch,
-  before each download and after a failure or a cancel.
+  before each download and after a failure or a cancel. A cancel also stops the
+  copy into Downloads and removes what was copied, so nothing is saved.
 - **The clipboard is read when the window gains focus, and only when it has
   changed.** Android 10 and later refuse the clipboard to an app without focus,
   so `onResume` is too early; `LocalWindowInfo.isWindowFocused` is the signal.
@@ -286,8 +290,10 @@ reason.
   granted.
 - **One lock guards the engine.** Initialising, updating, reading a link and
   downloading all take `VideoExtractor`'s mutex, so yt-dlp is never replaced
-  under a running download. The cost is that reading a link waits for the
-  launch-time update to finish.
+  under a running download. Asking GitHub whether a newer yt-dlp exists
+  happens outside the lock with a five second timeout (`EngineReleases`), because
+  the library asks without any timeout and a bad connection would hold up every
+  link. Only installing a version that is really new takes the lock.
 - **yt-dlp updates itself once a day at launch**, and on demand from Settings.
   The copy bundled in the library is as old as the library, and an old yt-dlp
   is the usual reason a site stops working.

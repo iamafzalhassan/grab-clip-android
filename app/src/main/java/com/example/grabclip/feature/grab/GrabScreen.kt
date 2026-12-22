@@ -113,7 +113,7 @@ fun GrabScreen(onOpenSettings: () -> Unit, onShare: (DownloadedVideo) -> Boolean
                 GrabFeedback.LinkNotFound -> snackbarState.showError(resources.getString(R.string.feedback_link_not_found))
                 GrabFeedback.ShareFailed -> snackbarState.showError(resources.getString(R.string.feedback_share_failed))
                 GrabFeedback.TrimCancelled -> snackbarState.showBrief(resources.getString(R.string.feedback_trim_cancelled))
-                GrabFeedback.TrimFailed -> snackbarState.showError(resources.getString(R.string.feedback_trim_failed))
+                is GrabFeedback.TrimFailed -> snackbarState.showError(resources.getString(if (feedback.error == VideoError.NO_SPACE) R.string.error_no_space else R.string.feedback_trim_failed))
                 GrabFeedback.VideoDeleted -> snackbarState.showSuccess(resources.getString(R.string.feedback_video_deleted))
                 GrabFeedback.VideoKept -> snackbarState.showSuccess(resources.getString(R.string.feedback_video_kept))
             }
@@ -253,7 +253,7 @@ private fun ClipEditor(
     }
 
     LaunchedEffect(isEnabled) {
-        if (!isEnabled) player.pause()
+        if (isEnabled) player.recover() else player.pause()
     }
 
     AppTray(modifier = modifier) {

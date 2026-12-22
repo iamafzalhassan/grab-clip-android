@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -87,6 +88,11 @@ fun rememberClipPlayerState(uri: String, selection: TrimSelection?): ClipPlayerS
         onDispose { state.release() }
     }
 
+    LifecycleStartEffect(state) {
+        state.start()
+        onStopOrDispose { state.stop() }
+    }
+
     LifecycleResumeEffect(state) {
         onPauseOrDispose { state.pause() }
     }
@@ -111,7 +117,10 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             when {
-                playbackState == Player.STATE_READY -> durationMs = player.duration.coerceAtLeast(0L)
+                playbackState == Player.STATE_READY -> {
+                    durationMs = player.duration.coerceAtLeast(0L)
+                    hasFailed = false
+                }
                 playbackState == Player.STATE_ENDED && player.playWhenReady -> rewind()
             }
         }
@@ -149,7 +158,6 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
         player.setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build(), true)
         player.setHandleAudioBecomingNoisy(true)
         player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
     }
 
     fun advance() {
@@ -166,12 +174,24 @@ class ClipPlayerState(uri: String, val player: ExoPlayer) {
         seek(positionMs)
     }
 
+    fun recover() {
+        if (hasFailed) start()
+    }
+
+    fun start() {
+        hasFailed = false
+        player.prepare()
+        seek(positionMs)
+    }
+
     fun scrubTo(target: Long) {
         player.pause()
         player.setScrubbingModeEnabled(true)
         positionMs = target
         seek(target)
     }
+
+    fun stop() = player.stop()
 
     fun toggle() {
         if (player.isPlaying) pause() else play()
