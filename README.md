@@ -21,7 +21,7 @@ There is no text field, no account, no sign-in and no history. GrabClip handles 
 - **Downloads that survive leaving the app**: a foreground service keeps the download alive in the background, with the percentage in a notification. A download can be cancelled at any time, and nothing is left behind.
 - **Saved to Downloads**, in `Download/GrabClip`, with a clean file name taken from the video's title.
 - **Play and trim before sharing**: drag two handles to pick the part you want, fine-tune each end by a tenth of a second, replay it, then share. Only the final cut is kept, never the full video as well.
-- **Sound and size**: remove the sound, keep only the sound, or make a smaller file of up to 480p.
+- **Sound and size**: keep Video + Sound, only the Video or only the Sound, or make a smaller file of up to 480p.
 - **Ready notification** when a download or clip finishes while the app is off screen.
 - **Delete After Sharing**, on by default: once a video has been shared, it is removed from Downloads when you come back to the app. With the setting off, the video or clip you shared stays.
 - **A downloader that keeps up**: yt-dlp updates itself once a day at launch, and on demand from Settings, because an old yt-dlp is the usual reason a site stops working.

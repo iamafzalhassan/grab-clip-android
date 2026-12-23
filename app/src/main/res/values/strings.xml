@@ -62,9 +62,9 @@
 
     <string name="smaller_message">Up to 480p, easier to send</string>
     <string name="smaller_title">Smaller File</string>
-    <string name="sound_keep">Sound</string>
-    <string name="sound_mute">No Sound</string>
-    <string name="sound_only">Sound Only</string>
+    <string name="sound_keep">Video + Sound</string>
+    <string name="sound_mute">Video</string>
+    <string name="sound_only">Sound</string>
     <string name="waiting_title">Next Link</string>
 
     <string name="player_failed">This phone can\'t play the file here, but you can still share it.</string>

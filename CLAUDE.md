@@ -219,7 +219,10 @@ reason.
   the frame at that end while the playhead stays on the start handle, as after a
   drag, so play begins there.
 - **Sound and size are part of the same edit as the trim** (`ClipEdit`), applied
-  in one pass at Share and saved as one file. Sound Only writes M4A. Smaller
+  in one pass at Share and saved as one file. The choices name what the file
+  will hold: Video + Sound (the default), Video, or Sound, at the developer's
+  request, because Sound, No Sound and Sound Only were confusing. Video has no
+  sound; Sound writes M4A. Smaller
   File limits the short side to 480 and the video to half the file's bitrate,
   between 100 kbps and 1 Mbps, so it always re-encodes. Trim optimization is on
   only for a plain cut.
